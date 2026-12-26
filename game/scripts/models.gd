@@ -1,0 +1,807 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Models are assembled in local coordinates, centered on a one-unit parcel.
+extends RefCounted
+const STONE = 0xd5bb96
+const IVORY = 0xece0c4
+const OAK = 0x71422e
+const GLASS = 0x274655
+const SLATE = 0x64686c
+const TERRACOTTA = 0xbf5232
+const COPPER = 0x48837e
+const GOLD = 0xe3a647
+const HEDGE = 0x506f32
+const PATH = 0xb9a48a
+var cache := {}
+var verts := PackedVector3Array()
+var normals := PackedVector3Array()
+var colors := PackedColorArray()
+var indices := PackedInt32Array()
+var mat := ShaderMaterial.new()
+var painting := Transform3D.IDENTITY
+var palette := {}
+
+func _init():
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode cull_disabled, specular_disabled;
+uniform float snow = 0.0;
+uniform sampler2D grass_texture : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D slate_texture : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D brick_texture : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D cobbles_texture : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D wood_texture : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D redroof_texture : source_color, repeat_enable, filter_linear_mipmap;
+uniform float dusk = 0.0;
+varying float up;
+varying vec3 wp;
+varying float powered;
+void vertex(){
+	powered = INSTANCE_CUSTOM.r;
+	up = (MODEL_NORMAL_MATRIX * NORMAL).y;
+	wp = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+}
+void fragment(){
+	float grain = texture(grass_texture,(wp.xz+wp.yy*0.46)*1.36).g;
+	vec4 pigment = vec4(UV,UV2);
+	vec3 tint = pigment.rgb*(0.93+0.13*grain);
+	vec2 uv = wp.xz*2.0;
+	if(abs(up)<0.6) uv=vec2(wp.x+wp.z,wp.y)*3.5;
+	float tex=1.;
+	if(pigment.a>0.90 && pigment.a<0.96) {
+		vec3 g=texture(grass_texture,wp.xz*1.8).rgb;
+		tint=mix(tint,g,0.62)*vec3(0.91,0.94,1.04);
+	}
+	if(pigment.a>0.80 && pigment.a<0.88) tex=0.65+dot(texture(slate_texture,uv).rgb,vec3(0.26,0.53,0.21))*0.72;
+	if(pigment.a>0.69 && pigment.a<0.78) tex=0.70+dot(texture(brick_texture,uv).rgb,vec3(0.3,0.5,0.2))*0.66;
+	if(pigment.a>0.59 && pigment.a<0.69) tex=0.72+dot(texture(redroof_texture,uv).rgb,vec3(0.3,0.5,0.2))*0.65;
+	if(pigment.a>0.40 && pigment.a<0.49) tex=0.65+dot(texture(cobbles_texture,uv).rgb,vec3(0.3,0.5,0.2))*0.72;
+	if(pigment.a>0.25 && pigment.a<0.29) tex=0.66+texture(cobbles_texture,uv*0.48).r*0.75;
+	if(pigment.a>0.29 && pigment.a<0.39) tex=0.72+dot(texture(wood_texture,uv).rgb,vec3(0.3,0.5,0.2))*0.65;
+	tint*=tex;
+	// Work in display colour until the final output conversion. Snow settles
+	// mainly on the meadow. Keep vehicle paths, timber and roofing legible.
+	float cover = smoothstep(0.48,0.95,up)*snow;
+	if (pigment.a>0.90 && pigment.a<0.96) {
+		vec3 frost = vec3(0.78,0.83,0.81) + (grain-0.5)*0.36;
+		tint=mix(tint,frost,0.74*cover);
+	} else if(pigment.a>0.14 && pigment.a<0.19) {
+		float detail = texture(grass_texture,(wp.xz+wp.yy*0.65)*0.95).r;
+		tint=tint*(0.79+0.51*detail);
+		tint=mix(tint,vec3(0.65,0.72,0.69),snow*(0.12+0.18*detail+0.11*max(0.0,up)));
+	} else {
+		float retention = pigment.a<0.59 ? 0.015 : (pigment.a<0.9 ? 0.19 : 0.085);
+		if(pigment.a>0.40 && pigment.a<0.49) retention=0.165;
+		if(pigment.a>0.25 && pigment.a<0.29) retention=0.29;
+		tint=mix(tint,vec3(0.76,0.80,0.78),cover*retention);
+	}
+	tint=clamp(tint,vec3(0.0),vec3(0.94));
+	if (!OUTPUT_IS_SRGB) { tint=pow(tint,vec3(2.2)); }
+	ALBEDO=tint;
+	ROUGHNESS = 0.86;
+	if(pigment.a>0.49 && pigment.a<0.59 && powered>0.5){
+		EMISSION = vec3(1.,0.55,0.16)*dusk*1.3;
+	}
+}
+"""
+	mat.shader = shader
+	for p in {"grass_texture":"grass","slate_texture":"slate","brick_texture":"brick","cobbles_texture":"cobbles","wood_texture":"wood","redroof_texture":"terracotta"}:
+		mat.set_shader_parameter(p,load("res://assets/materials/"+{"grass_texture":"grass","slate_texture":"slate","brick_texture":"brick","cobbles_texture":"cobbles","wood_texture":"wood","redroof_texture":"terracotta"}[p]+".png"))
+
+func paint(c:int) -> Color:
+	if not palette.has(c):
+		var col := Color.hex((c<<8)|255)
+		if c == GLASS: col.a = 0.55
+		elif c in [0x3c66a5,0x52565b,0x6c6156]: col.a = 0.22
+		elif c in [0x577139,0x85a352,0x88ac59,0x87a957,0x84a854,0x91b15e,0x709939]: col.a=0.93
+		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,0x334631,0x42593a,0x577049,0x66774b]: col.a=0.16
+		elif c in [0x9f8a62,0x846346,0x6c5038,PATH]: col.a=0.27
+		elif c==SLATE: col.a=0.84
+		elif c==TERRACOTTA: col.a=0.64
+		elif c in [0xb16c50,0xb16a4c,0xb7503d,0xa44831]: col.a=0.74
+		elif c==0x66666a: col.a=0.44
+		elif c==OAK: col.a=0.34
+		palette[c] = col
+	return palette[c]
+
+# Counterclockwise coordinates supply outward normals. Godot uses clockwise front faces.
+func face(a:Vector3,b:Vector3,c:Vector3,d:Vector3,col:int):
+	var first := verts.size()
+	var n := painting.basis*((b-a).cross(c-a)).normalized()
+	for p:Vector3 in [a,b,c,d]:
+		verts.push_back(painting*p)
+		normals.push_back(n)
+		colors.push_back(paint(col))
+	indices.append_array([first,first+2,first+1])
+	if c!=d: indices.append_array([first,first+3,first+2])
+
+# x,z locate the center. y is the bottom.
+func box(x:float,z:float,y:float,w:float,l:float,h:float,c:int):
+	var a:=Vector3(x-w/2,y,z-l/2)
+	var b:=a+Vector3.RIGHT*w
+	var d:=a+Vector3.BACK*l
+	var e:=b+Vector3.BACK*l
+	var u:=Vector3.UP*h
+	face(a+u,d+u,e+u,b+u,c)
+	if h<=0: return
+	face(d,e,e+u,d+u,c)
+	face(b,a,a+u,b+u,c)
+	face(a,d,d+u,a+u,c)
+	face(e,b,b+u,e+u,c)
+	face(a,b,e,d,c)
+
+func round_part(x:float,z:float,y:float,r:float,top:float,h:float,c:int,sides:=8):
+	var o:=Vector3(x,y,z)
+	var peak:=o+Vector3.UP*h
+	for j in sides:
+		var a:=Vector3(cos(TAU*j/sides),0,sin(TAU*j/sides))
+		var b:=a.rotated(Vector3.UP,-TAU/sides)
+		face(o+b*r,o+a*r,peak+a*top,peak+b*top,c)
+		if top>0: face(peak,peak+b*top,peak+a*top,peak+a*top,c)
+
+func roof(x:float,z:float,y:float,w:float,l:float,h:float,c:int,ridge:=0.55):
+	var a:=Vector3(x-w/2,y,z-l/2)
+	var b:=a+Vector3.RIGHT*w
+	var d:=a+Vector3.BACK*l
+	var e:=b+Vector3.BACK*l
+	var p:=Vector3(x-w*ridge/2,y+h,z)
+	var q:=Vector3(x+w*ridge/2,y+h,z)
+	face(d,e,q,p,c)
+	face(b,a,p,q,c)
+	face(a,d,p,p,c)
+	face(e,b,q,q,c)
+	box(x,z,y-0.013,w,l,0.014,OAK)
+	if w>0.32:
+		box(x,z,y+h,w*ridge+0.026,0.022,0.016,c)
+		for i in range(1,5):
+			var t:=i/5.0
+			for side in [-1,1]:
+				box(x,z+side*l*(1-t)/2,y+h*t,w*(1-t*(1-ridge)),0.009,0.008,c)
+
+func shrub(x:float,z:float,y:float,r:float,c:int):
+	round_part(x,z,y,r*0.56,r,r*0.68,c,7)
+	round_part(x,z,y+r*0.68,r,r*0.50,r*0.76,c,7)
+	round_part(x,z,y+r*1.44,r*0.50,0,r*0.22,c,7)
+
+func tree(x:float,z:float,s:float,style:int):
+	# The reference tree tiles are leafy deciduous clusters, with textured,
+	# irregular crowns. Match the three source densities rather than conifers.
+	var trunks:=style+1
+	for t in trunks:
+		var tx:float=x+(0.23*cos(t*TAU/3.0) if trunks>1 else 0.0)
+		var tz:float=z+(0.23*sin(t*TAU/3.0) if trunks>1 else 0.0)
+		var h:float=s*(1.0-0.12*t)
+		round_part(tx,tz,0,h*0.045,h*0.021,h*0.64,OAK,7)
+		for j in 7:
+			var level:float=j/7.0
+			var rr:float=h*(0.241-0.085*level)
+			var shift:float=h*0.187*sin(PI*level)
+			var theta:float=j*2.399+t
+			shrub(tx+cos(theta)*shift,tz+sin(theta)*shift,h*(0.24+level*0.48),rr,[0x354c3a,0x425b45,0x546d50,0x687f5c][j%4])
+
+func plot():
+	box(0,0,0,0.986,0.986,0.024,PATH)
+	box(0,0,0.024,0.93,0.93,0.009,0x85a352)
+	box(0,0.27,0.034,0.18,0.45,0.006,0xe2d2ad)
+	for i in 4:
+		var saved:=painting
+		painting=painting.rotated(Vector3.UP,i*PI/2)
+		for j in [-1,1]:
+			box(j*0.28,0.444,0.035,0.32,0.032,0.042,HEDGE)
+			for k in 4:
+				box(j*(0.16+0.07*k),0.444,0.077,0.028,0.027,0.022,0xe37955 if k%2 else 0xffcf45)
+		painting=saved
+	tree(-0.384,0.32,0.31,0)
+	tree(0.386,-0.31,0.38,1)
+
+func block(x:float,z:float,y:float,w:float,l:float,floors:int,step:float,wall:int,balcony:=false):
+	var save:=painting
+	painting=save*Transform3D(Basis.IDENTITY,Vector3(x,y,z))
+	box(0,0,0,w,l,floors*step,wall)
+	for f in floors:
+		var base:=f*step
+		box(0,0,base,w+0.014,l+0.014,step*0.085,STONE)
+		for i in 4:
+			painting=save*Transform3D(Basis(Vector3.UP,i*PI/2),Vector3(x,y,z))
+			var width:=w if i%2==0 else l
+			var front:float=(l if i%2==0 else w)*0.5
+			var count:=clampi(roundi(width/step),2,5)
+			for j in count:
+				var cx:=width*((j+0.5)/count-0.5)
+				var size:=width/count*0.50
+				box(cx,front,base+step*0.22,size,0.012,step*0.55,GLASS)
+				box(cx,front+0.005,base+step*0.19,size+0.015,0.02,step*0.065,IVORY)
+				if floors<=4:
+					box(cx,front+0.008,base+step*0.22,0.008,0.008,step*0.55,STONE)
+					box(cx,front+0.008,base+step*0.63,size,0.008,0.008,STONE)
+			if balcony and f>0 and i%2==0:
+				box(0,front+0.023,base+0.005,w,0.079,0.018,IVORY)
+				box(0,front+0.055,base+0.049,w,0.012,0.022,HEDGE)
+				box(0,front+0.063,base+0.02,w,0.008,0.028,OAK)
+			if f==0:
+				box(0,front+0.014,0,0.095,0.025,step*0.77,OAK)
+				box(0,front+0.03,0.008,0.13,0.06,0.018,STONE)
+				box(0,front+0.02,step*0.78,0.13,0.046,0.014,IVORY)
+		painting=save*Transform3D(Basis.IDENTITY,Vector3(x,y,z))
+	box(0,0,floors*step,w+0.032,l+0.032,0.023,IVORY)
+	painting=save
+
+func tower(x:float,z:float,clock:bool):
+	var h:=0.87 if clock else 0.56
+	box(x,z,0.03,0.19,0.19,h,STONE)
+	for t in [0.09,h-0.18,h]:
+		box(x,z,t,0.213,0.213,0.033,IVORY)
+	for i in 4:
+		var saved:=painting
+		painting=saved*Transform3D(Basis(Vector3.UP,i*PI/2),Vector3(x,0,z))
+		for j in [-1,1]:
+			box(j*0.04,0.097,h-0.34,0.033,0.012,0.13,GLASS)
+		if clock:
+			painting=painting*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,h-0.078,0.097))
+			round_part(0,0,0,0.063,0.063,0.012,OAK,12)
+			round_part(0,0,0.012,0.053,0.053,0.006,IVORY,12)
+			box(0,-0.016,0.02,0.008,0.034,0.005,SLATE)
+			box(0.013,0,0.02,0.03,0.008,0.005,SLATE)
+		painting=saved
+	roof(x,z,h+0.04,0.22,0.22,0.24,SLATE,0)
+	round_part(x,z,h+0.28,0.012,0,0.058,GOLD)
+
+func landmark(id:int):
+	plot()
+	for i in 4: box(0,0.42-i*0.033,0.04+i*0.017,0.32,0.045,0.018,IVORY)
+	if id in [107,62]:
+		block(0,0,0.04,0.66,0.49,2,0.18,STONE)
+		roof(0,0,0.42,0.72,0.54,0.25,SLATE,0.82)
+		tower(0.24,0.19,true)
+		tower(-0.255,0.19,false)
+		box(-0.04,0.27,0.07,0.16,0.05,0.26,OAK)
+		roof(-0.04,0.29,0.34,0.23,0.12,0.13,SLATE,0)
+	elif id in [108,207]:
+		for side in [-1,1]:
+			block(0.29*side,0,0.04,0.24,0.61,2,0.15,IVORY)
+			box(0.29*side,0,0.36,0.22,0.58,0.02,HEDGE)
+		round_part(0,0,0.04,0.24,0.24,0.455,0x467582,24)
+		for i in 18:
+			round_part(0.244*cos(i*TAU/18),0.244*sin(i*TAU/18),0.04,0.009,0.009,0.46,STONE,5)
+		for i in 4:
+			round_part(0,0,0.49+i*0.045,0.25-i*i*0.014,0.25-(i+1)*(i+1)*0.014,0.045,0x72a3b2,24)
+			round_part(0,0,0.49+i*0.045,0.255-i*i*0.014,0.255-i*i*0.014,0.008,IVORY,24)
+		round_part(0,0,0.67,0.04,0,0.025,GOLD)
+	else:
+		block(0,-0.045,0.046,0.67,0.51,2,0.171,STONE)
+		for i in 6:
+			var x:float=(i-2.5)*0.102
+			round_part(x,0.29,0.06,0.028,0.023,0.335,IVORY)
+			box(x,0.29,0.37,0.067,0.063,0.036,IVORY)
+		box(0,0.245,0.4,0.66,0.21,0.04,IVORY)
+		roof(0,0.245,0.44,0.67,0.23,0.12,SLATE,0)
+		round_part(0,-0.056,0.41,0.216,0.216,0.16,IVORY,16)
+		round_part(0,-0.056,0.57,0.235,0.165,0.119,COPPER if id==110 else SLATE,16)
+		round_part(0,-0.056,0.689,0.165,0,0.073,COPPER if id==110 else SLATE,16)
+		round_part(0,-0.056,0.76,0.018,0,0.09,GOLD)
+
+# The six original residential assets have a small building frontage and
+# generous working gardens. Keep the footprint and relative building height.
+func allotments():
+	box(0,0,0,0.99,0.99,0.015,0x577139)
+	for k in 4:
+		var keep:=painting
+		painting=painting.rotated(Vector3.UP,k*PI/2)
+		for j in 10:
+			shrub(-0.44+j*0.096,0.46,0.018,0.027,0x456127 if j%2 else 0x70883d)
+		painting=keep
+	for x in [-0.24,0.14]:
+		for z in [-0.31,-0.065]:
+			box(x,z,0.016,0.30,0.19,0.008,0x6a4831)
+			for n in 5:
+				box(x-0.12+n*0.06,z,0.025,0.029,0.174,0.009,0x9a7245)
+				for m in 4:
+					shrub(x-0.12+n*0.06,z-0.065+m*0.043,0.031,0.013,[0x57742c,0x849b3e,0x354d2a][(m+n)%3])
+		box(x,-0.19,0.026,0.335,0.028,0.006,PATH)
+	box(-0.055,0.0,0.026,0.035,0.85,0.007,PATH)
+	box(0,0.10,0.026,0.88,0.044,0.007,PATH)
+	for i in 9:
+		shrub(0.42,-0.4+i*0.09,0.02,0.018,0x5e7336)
+		box(0.42,-0.4+i*0.09,0.05,0.013,0.013,0.012,[0xb99c3a,0x783c7c,0xf4d7b7][i%3])
+	for i in [-1,1]:
+		box(0.26*i,-0.19,0.033,0.15,0.044,0.022,OAK)
+		for j in [-1,1]: box(0.26*i+j*0.05,-0.19,0.018,0.013,0.036,0.016,OAK)
+
+func cottage(x:float,z:float,w:float,l:float,timber:bool,wall:int):
+	block(x,z,0.022,w,l,1,0.114,wall)
+	roof(x,z,0.143,w+0.033,l+0.03,0.092,SLATE,0.86)
+	box(x+w*0.23,z-l*0.18,0.19,0.035,0.035,0.083,0x98654b)
+	if timber:
+		for side in [-1,1]:
+			for j in [-1,0,1]:
+				box(x+j*w*0.43,z+l*0.5*side,0.026,0.016,0.012,0.113,OAK)
+			box(x,z+side*l*0.5,0.112,w,0.01,0.016,OAK)
+
+func classic_home(id:int):
+	allotments()
+	if id in [4,36,33]:
+		cottage(-0.22,0.27,0.28,0.24,id==36,0xead1aa if id==36 else 0x917e62)
+		cottage(0.14,0.29,0.23,0.21,id==36,0xc7b89b)
+		box(0.34,0.34,0.025,0.13,0.12,0.065,0x9c835a)
+		roof(0.34,0.34,0.09,0.15,0.13,0.046,SLATE)
+	elif id==38:
+		for i in [-1,1]:
+			block(i*0.19,0.27,0.024,0.29,0.24,1,0.12,0xf0ddbf)
+			box(i*0.19,0.27,0.151,0.31,0.26,0.024,0x8c8a81)
+			box(i*0.19,0.34,0.174,0.11,0.08,0.013,0x77786f)
+	else:
+		var floors:=3 if id==40 else 2
+		for i in 3:
+			var x:float=(i-1)*0.215
+			var c:int=0xb16c50 if i!=1 else (0xe2caa4 if id!=37 else 0xbaa282)
+			block(x,0.26,0.025,0.213,0.30,floors,0.113,c)
+			roof(x,0.26,0.048+floors*0.113,0.222,0.325,0.074,SLATE,0.94)
+			box(x+0.07,0.22,0.09+floors*0.113,0.027,0.032,0.072,0xa97155)
+			shrub(x,0.432,0.023,0.034,HEDGE)
+
+func housing(id:int):
+	if id in [4,33,36,37,38,39,40]:
+		classic_home(id)
+		return
+	plot()
+	if id==104:
+		for k in 3:
+			var w:=0.68-k*0.184
+			block(0,0,0.04+k*0.444,w,w,3,0.148,0xe4b981)
+			for i in 4:
+				var save:=painting
+				painting=save.rotated(Vector3.UP,i*PI/2)
+				for j in [-1,1]: box(j*w*0.39,w/2,0.04+k*0.444,0.036,0.043,0.5,IVORY)
+				painting=save
+		round_part(0,0,1.4,0.016,0,0.18,GOLD)
+	elif id in [64,65,66,103,37,40]:
+		var floors:=4 if id==103 else 6
+		block(0,0,0.039,0.609,0.55,floors,0.16,0xb56446 if id==65 else 0xf3d398,true)
+		box(0,0,0.058+floors*0.16,0.58,0.53,0.033,COPPER)
+		box(-0.11,0,0.085+floors*0.16,0.21,0.23,0.085,IVORY)
+	elif id in [4,36,38,39]:
+		for pt in [Vector2(-0.206,-0.13),Vector2(0.206,-0.13),Vector2(0.204,0.23)]:
+			block(pt.x,pt.y,0.04,0.285,0.25,1 if id==4 else 2,0.166,IVORY)
+			roof(pt.x,pt.y,0.229 if id==4 else 0.395,0.316,0.29,0.097,TERRACOTTA)
+	else:
+		var gothic:=id==106
+		var h:=0.26 if id==101 else 0.449
+		block(0,0,0.04,0.62,0.49,1 if id==101 else 2,0.195,0xa57547 if id==101 else STONE)
+		roof(0,0,h,0.69,0.56,0.209,SLATE if gothic or id==101 else TERRACOTTA,0.94 if gothic else 0.46)
+		box(0.18,-0.062,h+0.084,0.06,0.07,0.19,0x9b5a3c)
+		if gothic:
+			for side in [-1,1]:
+				box(0,side*0.252,0.224,0.63,0.016,0.025,OAK)
+				for i in 5: box((i-2)*0.147,side*0.25,0.227,0.018,0.023,0.22,OAK)
+				for i in [-1,1]:
+					box(0.166*i,side*0.218,0.41,0.106,0.122,0.118,STONE)
+					box(0.166*i,side*0.28,0.448,0.059,0.01,0.069,GLASS)
+					roof(0.166*i,side*0.21,0.53,0.152,0.17,0.081,SLATE,0.1)
+		if id==102:
+			for i in [-1,1]: round_part(i*0.096,0.316,0.043,0.016,0.016,0.223,IVORY)
+			box(0,0.3,0.26,0.27,0.15,0.03,IVORY)
+
+func transport(id:int,mask:int):
+	var rail:=id in [9,48,60,61]
+	var col:=0x6c6156 if rail else (0x66666a if id in [7,46] else 0x52565b)
+	box(0,0,0,1,1,0.035,PATH)
+	box(0,0,0.035,0.73,0.73,0.006,col)
+	for i in 4:
+		if not (mask & (1<<i)): continue
+		painting=Transform3D(Basis(Vector3.UP,(1-i)*PI/2),Vector3.ZERO)
+		box(0,0.43,0.041,0.73,0.14,0.004,col)
+		if rail:
+			for j in 4: box(0,0.12*j+0.06,0.045,0.58,0.058,0.018,OAK)
+			for t in [-1,1]: box(t*0.166,0.25,0.061,0.033,0.5,0.028,0x9a9c9b)
+		elif id in [11,47]:
+			box(0,0.34,0.046,0.025,0.19,0.002,0xf6f2e8)
+			for t in [-1,1]: box(t*0.343,0.415,0.046,0.019,0.17,0.002,IVORY)
+	painting=Transform3D.IDENTITY
+
+# Common details in the source's compact farm and forestry illustrations.
+func shed(x:float,z:float,y:float,w:float,l:float,h:float,wall:int,tiles:int):
+	box(x,z,y,w,l,h,wall)
+	for side in [-1,1]:
+		for end in [-1,1]: box(x+w*0.493*end,z+l*0.493*side,y,0.012,0.012,h,OAK)
+		for j in 3:
+			box(x+(j-1)*w*0.24,z+side*l*0.5,y+0.009,0.006,0.005,h-0.009,0x745231)
+		box(x+side*w*0.5,z-0.023,y+0.039,0.008,0.046,0.044,0x503925)
+		box(x+side*(w*0.5+0.003),z-0.023,y+0.043,0.005,0.035,0.033,GLASS)
+		box(x+side*(w*0.5+0.006),z-0.023,y+0.042,0.004,0.005,0.036,STONE)
+	box(x,z+l/2+0.003,y,0.057,0.012,h*0.83,0x392c21)
+	box(x,z+l/2+0.010,y,0.043,0.005,h*0.78,OAK)
+	box(x,z+l/2+0.015,y+0.003,0.066,0.031,0.008,0x928476)
+	var prev:=painting
+	painting=Transform3D(Basis(Vector3.UP,PI/2),Vector3(x,0,z))
+	roof(0,0,y+h+0.006,l+0.04,w+0.036,h*0.54,tiles,1.0)
+	box(0,0,y+h*1.54+0.006,l+0.045,0.013,0.009,0x564638)
+	for side in [-1,1]:
+		for j in range(1,5):
+			box(0,(w+0.036)*0.1*side*j,y+h*(1.54-0.108*j)+0.006,l+0.039,0.005,0.004,0x524638)
+	painting=prev
+
+func forestry(v:int):
+	# Local dimensions are fractions of the 4 by 4 lot.
+	box(0,0,0,0.965,0.966,0.006,0x577139)
+	round_part(0.14,0.038,0.006,0.341,0.343,0.004,0x9f8a62,13)
+	shed(0.035,-0.103,0.011,0.164,0.235,0.112,[0x84664b,0xd2b07e,0xbab29a][v],[SLATE,TERRACOTTA,0x767735][v])
+	for i in 6:
+		var x:float=-0.35+(i%2)*0.125
+		var z:float=-0.31+floorf(i*0.5)*0.257+0.053*(i%2)
+		var h:float=0.255+0.039*((v+i)%3)
+		round_part(x,z,0,0.017,0.009,h*0.81,OAK,6)
+		for j in 4:
+			round_part(x,z,h*(0.23+j*0.14),0.104-j*0.016,0.004,h*0.35,[0x334631,0x42593a,0x577049,0x66774b][j],9)
+	if v!=0: tree(-0.24,0.326,0.309,0)
+	for i in 3:
+		var x:float=0.251+0.072*i
+		round_part(x,-0.364,0.005,0.03,0.026,0.035,OAK,8)
+		round_part(x,-0.364,0.04,0.026,0.025,0.003,STONE,8)
+	# Roundwood with sawn ends, a firewood cage and a charcoal kiln.
+	for i in 2:
+		for j in 3:
+			for k in 3-j:
+				var x:float=(-0.411 if i==0 else 0.138)+(k+j*0.5)*0.037
+				var z:float=0.276 if i==0 else 0.283
+				var length:float=0.243 if i==0 else 0.107
+				painting=Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(x,0.027+j*0.031,z-length*0.5))
+				round_part(0,0,0,0.019,0.018,length,0x64482f,7)
+				round_part(0,0,length,0.015,0.015,0.002,0xd3a66a,7)
+	painting=Transform3D.IDENTITY
+	for i in [-1,1]:
+		for j in [-1,1]:box(0.175+i*0.061,0.283+j*0.055,0.005,0.009,0.01,0.104,OAK)
+		box(0.175+i*0.061,0.283,0.087,0.009,0.12,0.009,OAK)
+	round_part(0.313,-0.045,0.01,0.095,0.039,0.078,0x38352e,11)
+	round_part(0.313,-0.045,0.088,0.04,0.021,0.011,0x484139,9)
+	for j in 7:
+		painting=Transform3D(Basis(Vector3.UP,j*TAU/7)*Basis(Vector3.RIGHT,-0.61),Vector3(0.313,0.009,-0.045)+Vector3.BACK.rotated(Vector3.UP,j*TAU/7)*0.096)
+		box(0,0,0,0.008,0.008,0.084,0x835b3b)
+	painting=Transform3D.IDENTITY
+	for j in 27:
+		var a:=j*2.39996
+		var r:=0.402+0.042*cos(j*0.94)
+		shrub(cos(a)*r,sin(a)*r,0.007,0.014+0.007*(j%3),[0x606a3c,0x93904a,0x87856a][j%3])
+
+func farm(v:int):
+	box(0,0,0,0.962,0.968,0.01,0x577139)
+	box(0,0.145,0.011,0.789,0.539,0.006,0x6c5038)
+	box(0,-0.17,0.011,0.756,0.09,0.004,PATH)
+	for i in 9:
+		var x:float=(i-4)*0.084
+		box(x,0.145,0.017,0.058,0.523,0.009,0x846346)
+		for j in 9:
+			var z:=j*0.055-0.078
+			round_part(x,z,0.026,0.023,0.012,0.016+v*0.013,[0x757e44,0x516639,0x8b984f][(i+j)%3],5)
+			if v>0: round_part(x,z,0.04+v*0.012,0.016,0.01,0.012,0xcdd1a5 if v==2 else 0x839465,5)
+	for i in [-1,1]:
+		for j in 9: box((j-4)*0.101,0.145+i*0.274,0.012,0.011,0.011,0.055,OAK)
+		for j in 5: box(i*0.404,0.145+(j-2)*0.091,0.012,0.011,0.011,0.055,OAK)
+		for j in 2:
+			box(0,0.145+i*0.274,0.026+j*0.024,0.81,0.006,0.009,0xa48b66)
+			box(i*0.404,0.145,0.026+j*0.024,0.006,0.55,0.009,0xa48b66)
+	shed(-0.205,-0.284,0.011,0.178,0.196,0.113,0x9e5040,SLATE)
+	shed(0.172,-0.28,0.011,0.15,0.16,0.083,0x85654a,0x906955)
+
+func business(id:int,variant:=0):
+	box(0,0,0,0.985,0.985,0.033,PATH)
+	if id in [93,2,82]:
+		for i in 8:
+			box(0,0.11*i-0.39,0.034,0.88,0.094,0.026,0x385e73 if id in [2,82] else (0xc7ac42 if i%2 else HEDGE))
+	elif id in [6,53,54]:
+		block(0.23,-0.21,0.033,0.31,0.32,1,0.25,0xb86b41)
+		roof(0.23,-0.21,0.304,0.37,0.36,0.129,TERRACOTTA)
+		for p in [Vector2(-0.23,-0.19),Vector2(0.19,0.225),Vector2(-0.23,0.225)]:
+			box(p.x,p.y,0.038,0.31,0.24,0.098,OAK)
+			for t in [-1,1]: box(p.x+0.143*t,p.y,0.04,0.016,0.018,0.22,OAK)
+			for j in 6:
+				box(p.x-0.15+j*0.06,p.y,0.256,0.06,0.29,0.04,COPPER if j%2 else IVORY)
+				box(p.x-0.13+j*0.051,p.y,0.14,0.045,0.22,0.04,[GOLD,TERRACOTTA,HEDGE][j%3])
+	elif id in [1,24,49]:
+		round_part(0,0,0,0.057,0.036,1.11,IVORY)
+		if id==1:
+			for y in [0.79,1.0]: box(0,0,y,0.67,0.056,0.08,OAK)
+		else:
+			for i in 3:
+				painting=Transform3D(Basis(Vector3.BACK,TAU*i/3+TAU*variant/24.0),Vector3(0,1.09,0.069))
+				box(0,0,0,0.053,0.032,0.5,IVORY)
+				box(0,0,0.49,0.054,0.032,0.064,TERRACOTTA)
+			painting=Transform3D.IDENTITY
+	elif id==3:
+		block(-0.18,0.04,0.035,0.38,0.56,2,0.145,0xd5c7ad)
+		roof(-0.18,0.04,0.348,0.41,0.60,0.13,SLATE,0.95)
+		for j in 3:
+			box(0.25,(j-1)*0.23,0.04,0.17,0.17,0.21,0x59656a)
+			for t in [-1,1]:
+				round_part(0.25+t*0.054,(j-1)*0.23,0.25,0.025,0.016,0.09,IVORY,8)
+		for t in [-1,1]: box(0.41,t*0.39,0.04,0.02,0.02,0.46,OAK)
+		box(0.41,0,0.49,0.019,0.84,0.024,OAK)
+	elif id in [22,26,30,13,89]:
+		var w:=0.72
+		var col:=0xb16c50 if id in [26,30] else 0xd3c3a7
+		block(0,-0.08,0.035,w,0.56,2,0.17,col)
+		roof(0,-0.08,0.398,w+0.07,0.61,0.175,SLATE,0.90)
+		box(0.25,-0.18,0.50,0.073,0.075,0.17,0xa96f52)
+		if id==30:
+			for t in [-1,1]:
+				box(t*0.18,0.216,0.04,0.24,0.034,0.215,0x954936)
+				for q in 6: box(t*0.18,0.236,0.07+q*0.027,0.224,0.006,0.008,0x643b30)
+		else:
+			box(0,0.28,0.035,0.22,0.20,0.13,STONE)
+			for t in [-1,1]: box(t*0.115,0.34,0.055,0.028,0.032,0.24,IVORY)
+			roof(0,0.30,0.30,0.27,0.23,0.085,SLATE)
+			if id==22: 
+				box(0,0.225,0.34,0.035,0.025,0.10,0xb94432)
+				box(0,0.226,0.37,0.10,0.025,0.035,0xb94432)
+		for t in [-1,1]: shrub(t*0.39,0.36,0.04,0.045,HEDGE)
+	elif id in [8,15,16,97]:
+		for j in 6: box(0,0,0.034+j*0.015,0.92-j*0.14,0.92-j*0.14,0.015,0xbd946d-j*0x18120c)
+	elif id in [31,70,76,77]:
+		box(0,0,0.04,0.94,0.67,0.015,HEDGE if id in [31,70] else SLATE)
+		for i in 8: box(i*0.108-0.389,0,0.056,0.065,0.017,0.005,IVORY)
+		for side in [-1,1]:
+			for i in 3: box(0,(0.34+i*0.05)*side,0.04,0.83,0.05,0.045*(i+1),TERRACOTTA if id!=76 else GLASS)
+	elif id in [10,12,18,27,28,29,51,71,72,73,74,81,84,87,94,95,96,99]:
+		for j in 3:
+			box(0,j*0.24-0.19,0.04,0.73,0.23,0.221,0xb16a4c)
+			roof(0,j*0.24-0.19,0.26,0.75,0.244,0.071,SLATE,1.0)
+			for side in [-1,1]: box(0.368*side,j*0.24-0.19,0.05,0.011,0.145,0.15,GLASS)
+		if id not in [51,71,87]:
+			for j in 2:
+				for i in 6: round_part(j*0.18-0.3,-0.375,0.034+i*0.11,0.065-i*0.004,0.061-i*0.004,0.11,IVORY if i%2 else TERRACOTTA)
+	elif id==55:
+		box(0,-0.16,0.035,0.74,0.03,0.38,0x426b77)
+		for t in [-1,1]: box(t*0.353,0,0.035,0.042,0.36,0.38,0x668c97)
+		box(0,0,0.418,0.83,0.46,0.054,COPPER)
+		box(0,-0.04,0.14,0.58,0.133,0.041,OAK)
+		box(0.4,0.28,0.035,0.022,0.023,0.49,SLATE)
+		box(0.4,0.28,0.48,0.14,0.033,0.111,GOLD)
+	elif id==78:
+		for j in [-1,1]:
+			painting=Transform3D(Basis(Vector3.BACK,-j*0.34),Vector3(-j*0.144,0,0))
+			box(0,0,0,0.027,0.078,0.46,SLATE)
+		for i in 16:
+			painting=Transform3D(Basis(Vector3.BACK,TAU*i/16+TAU*variant/24.0),Vector3(0,0.49,0))
+			box(0,0,0,0.013,0.017,0.416,IVORY)
+			box(0,0,0.407,0.168,0.026,0.024,TERRACOTTA)
+			if i%2==0:
+				var pt:=painting*Vector3(0,0.413,0)
+				painting=Transform3D.IDENTITY
+				box(pt.x,0,pt.y-0.085,0.09,0.1,0.085,[COPPER,GOLD,TERRACOTTA][i%3])
+		painting=Transform3D.IDENTITY
+		for x in [-0.32,0.32]: round_part(x,0.29,0.05,0.145,0,0.24,TERRACOTTA)
+	elif id==105:
+		block(0,-0.07,0.04,0.69,0.58,2,0.182,0xa44831)
+		box(0,0.258,0.2,0.79,0.22,0.084,GOLD)
+		box(0,0.372,0.217,0.748,0.024,0.05,IVORY)
+		for i in 9: box(-0.32+i*0.08,0.386,0.228,0.025,0.01,0.024,TERRACOTTA)
+		for i in 5: box(-0.2+i*0.1,0.21,0.29,0.063,0.064,0.22-absf(i-2)*0.035,STONE)
+	elif id==41:
+		round_part(0,0,0.035,0.26,0.26,0.22,STONE,12)
+		round_part(0,0,0.256,0.214,0.214,0.012,0x3c66a5,12)
+		for i in [-1,1]:box(i*0.22,0,0.24,0.043,0.045,0.34,OAK)
+		round_part(0,0,0.566,0.363,0.356,0.033,0x276462,12)
+		round_part(0,0,0.599,0.356,0.067,0.141,COPPER,12)
+		round_part(0,0,0.74,0.068,0.01,0.066,GOLD,8)
+		for j in 12:
+			var a:=j*TAU/12
+			round_part(cos(a)*0.35,sin(a)*0.35,0.544,0.019,0.024,0.03,STONE,6)
+	elif id in [23,25]:
+		for i in 3: box(0,0,0.035+0.076*i,0.66-0.12*i,0.66-0.12*i,0.077,STONE)
+		round_part(0,0,0.26,0.16,0.11,0.69,IVORY)
+		round_part(0,0,0.95,0.12,0,0.218,GOLD)
+	else:
+		var floors:=6 if id in [67,68,69,90] else 2
+		var col:=0xb7503d if id in [30,105] else (0x80a4a9 if floors>2 else IVORY)
+		block(0,0,0.04,0.71,0.59,floors,0.18,col)
+		var top:=0.067+floors*0.18
+		box(0,0,top,0.708,0.58,0.043,COPPER if id%2 else SLATE)
+		if id in [22,88]:
+			box(0,0,top+0.046,0.098,0.388,0.012,0xcf392d)
+			box(0,0,top+0.045,0.388,0.098,0.014,0xcf392d)
+		elif id in [30,63]:
+			for i in 3: box((i-1)*0.206,0.32,0.042,0.153,0.048,0.152,SLATE)
+		else:
+			box(-0.151,-0.1,top+0.044,0.26,0.25,0.072,STONE)
+			tree(-0.355,0.36,0.38,0)
+
+# Real 3D equine silhouettes with gait poses. The quarter-tile size and
+# earthy coach colors follow the original horse traffic and carriage art.
+func horse(x:float,z:float,gait:int,coat:int):
+	var step:=sin(TAU*gait/8.0)
+	box(x-0.015,z,0.090,0.185,0.084,0.091,coat)
+	round_part(x-0.075,z,0.083,0.053,0.047,0.102,coat,8)
+	round_part(x+0.062,z,0.087,0.048,0.041,0.106,coat,8)
+	var save:=painting
+	painting=save*Transform3D(Basis(Vector3.BACK,-0.47),Vector3(x+0.066,0.147,z))
+	box(0,0,0,0.064,0.055,0.10,coat)
+	box(-0.031,0,0,0.025,0.057,0.104,0x44291c)
+	painting=save
+	box(x+0.111,z,0.211,0.093,0.052,0.043,coat)
+	box(x+0.146,z,0.204,0.039,0.048,0.034,0x68422b)
+	for side in [-1,1]:
+		box(x+0.082,z+side*0.015,0.250,0.016,0.014,0.035,coat)
+		box(x+0.129,z+side*0.027,0.234,0.010,0.005,0.010,0x231b16)
+		for front in [-1,1]:
+			var swing:float=step*front*side*0.42
+			painting=save*Transform3D(Basis(Vector3.BACK,swing),Vector3(x+front*0.063,0.102,z+side*0.027))
+			box(0,0,-0.093,0.021,0.021,0.104,coat)
+			box(0.008,0,-0.102,0.035,0.028,0.025,0x31271d)
+			painting=save
+	painting=save*Transform3D(Basis(Vector3.BACK,-0.45),Vector3(x-0.11,0.129,z))
+	box(0,0,-0.102,0.025,0.034,0.11,0x44291c)
+	painting=save
+	box(x+0.044,z,0.184,0.073,0.085,0.025,0x543727)
+
+func wheel(x:float,z:float,y:float,r:float,col:int):
+	var save:=painting
+	painting=save*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(x,y,z))
+	round_part(0,0,-0.013,r,r,0.026,col,12)
+	round_part(0,0,0.014,r*0.63,r*0.63,0.005,0xba905c,10)
+	round_part(0,0,0.020,r*0.19,r*0.19,0.008,0x554832,8)
+	painting=save
+
+func moving_model(id:int,gait:int):
+	if id in [304,305,306,307]:
+		var coach:=id!=304
+		horse(0.105 if coach else 0.0,-0.03 if id==306 else 0.0,gait,0x93623b if id!=307 else 0xb18b65)
+		if coach:
+			var color:=0x315b5a if id==305 else (0x984633 if id==306 else 0x6c5137)
+			box(-0.155,0,0.052,0.22,0.135,0.053,OAK)
+			box(-0.166,0,0.098,0.18,0.13,0.073,color)
+			if id==305:
+				box(-0.165,0,0.169,0.175,0.12,0.095,GLASS)
+				roof(-0.166,0,0.258,0.20,0.15,0.028,0x345047)
+			else:
+				for side in [-1,1]: box(-0.15,side*0.06,0.15,0.20,0.016,0.036,color)
+			for side in [-1,1]:
+				wheel(-0.18,side*0.08,0.061,0.061,0x443024)
+				wheel(-0.065,side*0.08,0.041,0.041,0x443024)
+				box(-0.01,side*0.053,0.10,0.23,0.013,0.012,OAK)
+		return
+	if id in [301,308]:
+		var pose:=sin(TAU*gait/8.0)*0.52
+		var shirt:=0x7a5846 if id==301 else 0x547589
+		round_part(0,0,0.135,0.035,0.032,0.075,shirt,7)
+		round_part(0,0,0.21,0.025,0.024,0.045,0xd5a77d,8)
+		round_part(0,0,0.248,0.026,0.017,0.012,0x55412f,8)
+		var save:=painting
+		for side in [-1,1]:
+			painting=save*Transform3D(Basis(Vector3.BACK,pose*side),Vector3(0,0.14,side*0.018))
+			box(0,0,-0.128,0.022,0.023,0.132,0x524d47 if id==301 else 0x60534c)
+			box(0.007,0,-0.139,0.043,0.026,0.018,OAK)
+			painting=save*Transform3D(Basis(Vector3.BACK,-pose*side),Vector3(0,0.192,side*0.040))
+			box(0,0,-0.071,0.020,0.020,0.072,shirt)
+			box(0,0,-0.079,0.022,0.022,0.018,STONE)
+		painting=save
+		if id==308: round_part(0,0,0.083,0.051,0.029,0.080,0x7b554a,8)
+		return
+	if id in [303,314,315]:
+		var length:=0.8 if id==315 else (0.53 if id==314 else 0.36)
+		var width:=length*0.39
+		box(0,0,-0.012,length*0.73,width,0.051,0x593827)
+		for side in [-1,1]:
+			box(0,side*width/2,0.021,length*0.72,0.017,0.023,IVORY)
+		for end in [-1,1]:
+			var save:=painting
+			painting=save*Transform3D(Basis(Vector3.UP,0.4*end),Vector3(end*length*0.36,0,0))
+			box(end*length*0.06,0,0,length*0.2,width*0.82,0.047,0x744c2d)
+			painting=save
+		box(-length*0.11,0,0.041,length*0.38,width*0.72,0.075,IVORY)
+		box(-length*0.11,0,0.104,length*0.42,width*0.81,0.02,COPPER)
+		return
+	var length:=0.61 if id in [302,313] else 0.38
+	var width:=0.145 if id!=313 else 0.19
+	var color:int={300:0x4a8383,302:0xb77d37,309:0xb84532,310:0xe1d9c2,311:0x345776,312:0x9c7950,313:0x497575}.get(id,0x4a8383)
+	box(0,0,0.031,length,width,0.073,color)
+	box(0.03,0,0.104,length*0.52,width*0.87,0.054,GLASS)
+	box(0.025,0,0.158,length*0.58,width*0.92,0.016,IVORY if id in [310,302] else color)
+	for side in [-1,1]:
+		for j in [-1,1]: wheel(j*length*0.32,side*width*0.50,0.033,0.034,0x292726)
+		box(length*0.5,side*width*0.32,0.062,0.008,0.035,0.021,0xf1df9e)
+	if id in [309,310,311]: box(0,0,0.175,0.078,0.04,0.018,0xc74b35 if id==309 else 0x3e7db1)
+
+func effect_model(id:int,v:int):
+	if id==406:
+		# Woodcutter, moving forearm and hat.
+		for j in [-1,1]: box(0,0.009*j,0,0.013,0.012,0.055,0x403527)
+		round_part(0,0,0.049,0.018,0.021,0.047,IVORY,7)
+		round_part(0,0,0.096,0.013,0.012,0.025,0xae7754,7)
+		round_part(0,0,0.116,0.023,0.022,0.004,0x6c5029,9)
+		round_part(0,0,0.12,0.014,0.011,0.011,0x9d7432,9)
+		painting=Transform3D(Basis(Vector3.FORWARD,0.5+0.48*sin(v*TAU/12)),Vector3(0,0.089,0.021))
+		box(0,-0.04,0,0.012,0.011,0.043,IVORY)
+		painting=Transform3D.IDENTITY
+	elif id==400 or id==401:
+		var col:=0x847e70 if id==400 else 0x4a4943
+		for j in 4:
+			var y:float=j*0.14+v*0.018
+			shrub(sin(j*0.9+v)*0.05,cos(j*0.7+v)*0.045,y,0.051+j*0.022,col)
+	elif id==402:
+		for j in 6:
+			var a:=TAU*j/6
+			round_part(sin(a)*0.085,cos(a)*0.085,0,0.055,0.012,0.19+0.06*sin(v*0.8+j),0xe56b23,7)
+			round_part(sin(a)*0.085,cos(a)*0.085,0,0.034,0.008,0.12+0.04*cos(j+v),0xffc45c,7)
+	elif id==403:
+		round_part(0,0,0,0.055,0.035,0.35,OAK,8)
+		for j in 4:
+			var radius:=0.22-j*0.04
+			round_part(0,0,0.08+j*0.12,radius,0.025,0.23,0x33542e,12)
+			for k in 10:
+				var a:=TAU*k/10+j*0.3
+				round_part(radius*cos(a)*0.84,radius*sin(a)*0.84,0.11+j*0.12,0.012,0.012,0.022,[0xf9cc59,0xb92e33,0x509db8,0xf5dca5][(j+k)%4],6)
+		round_part(0,0,0.65,0.033,0,0.07,GOLD,8)
+	elif id==404:
+		for side in [-1,1]:
+			for j in 7:
+				var x:= (j-3)*0.09
+				box(x,side*0.32,0.37,0.023,0.023,0.022,[0xffb954,0xd95244,0x59ab74,0x7ac5f0][j%4])
+	elif id==405:
+		box(0,0,0.03,0.9,0.10,0.10,0xe9e6d6)
+		round_part(0.40,0,0.03,0.050,0.02,0.1,0xe9e6d6,10)
+		box(0.10,0,0.05,0.24,0.85,0.038,0xe9e6d6)
+		box(-0.35,0,0.07,0.18,0.34,0.028,0xd6d5c2)
+		box(-0.37,0,0.07,0.16,0.032,0.17,0x47778a)
+		box(0.29,0,0.105,0.17,0.086,0.023,GLASS)
+		for t in [-1,1]: box(0.05,t*0.22,0.035,0.18,0.077,0.06,0x676e71)
+
+func get_mesh(id:int,variant:=0) -> ArrayMesh:
+	var key:=Vector2i(id,variant)
+	if cache.has(key): return cache[key]
+	verts.clear()
+	colors.clear()
+	normals.clear()
+	indices.clear()
+	painting=Transform3D.IDENTITY
+	if id in [0,42,21]:
+		var col:int=[0x88ac59,0x87a957,0x84a854,0x91b15e][variant%4]
+		box(0,0,-0.24,1.001,1.001,0.192 if id==21 else 0.24,0x3c66a5 if id==21 else (0xd9b87e if id==42 else col))
+		if id==21 and variant==1: box(0,0,-0.047,0.36,0.024,0.002,0x7292bb)
+	elif id==14: forestry(variant%3)
+	elif id==5: farm(variant%3)
+	elif id in [43,44,45]:
+		tree(0,0,1.01+variant*0.112,id-43)
+	elif id in [7,9,11,46,47,48,60,61]:
+		transport(id,variant)
+	elif id in [4,33,36,37,38,39,40,64,65,66,101,102,103,104,106]:
+		housing(id)
+	elif id in [62,107,108,109,110,207]:
+		landmark(id)
+	elif id in [19,50,75,80]:
+		box(0,0,0,1,1,0.01,0x709939)
+		if id!=75 or variant in [1,4]: box(0,0,0.012,0.15,1,0.009,PATH)
+		if id!=75 or variant in [2,4]: box(0,0,0.013,1,0.15,0.009,PATH)
+		if id==75 and variant==4: round_part(0,0,0.025,0.18,0.16,0.074,0x3c66a5,16)
+		if id==50: round_part(0,0,0.022,0.35,0.35,0.01,0x3c66a5,16)
+		else:
+			for i in 4: tree(-0.255+0.51*(i%2),-0.255+0.51*floori(i/2.0),0.58,i%3)
+	elif id in [32,34]:
+		for i in 4:
+			box((i-1.5)*0.196,0,0,0.14,0.52,0.062*(i+1),0x493626)
+			if id==34: round_part((i-1.5)*0.196,0,0.122,0.197,0,0.55+i*0.076,0xf26a28)
+	elif id>=400:
+		effect_model(id,variant)
+	elif id>=300:
+		moving_model(id,variant)
+	else: business(id,variant)
+	var arrays:=[]
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=verts
+	arrays[Mesh.ARRAY_NORMAL]=normals
+	# Keep mesh pigment separate from the compatibility renderer's instance tint.
+	var rg:=PackedVector2Array()
+	var ba:=PackedVector2Array()
+	for c:Color in colors:
+		rg.append(Vector2(c.r,c.g))
+		ba.append(Vector2(c.b,c.a))
+	arrays[Mesh.ARRAY_TEX_UV]=rg
+	arrays[Mesh.ARRAY_TEX_UV2]=ba
+	arrays[Mesh.ARRAY_INDEX]=indices
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.surface_set_material(0,mat)
+	cache[key]=mesh
+	verts=PackedVector3Array()
+	colors=PackedColorArray()
+	normals=PackedVector3Array()
+	indices=PackedInt32Array()
+	return mesh

@@ -1,0 +1,520 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+extends Node3D
+
+const INVALID_TILE := Vector2i(-1,-1)
+const CHUNK := 16
+var engine:Object
+var art:RefCounted
+var map_size:=0
+var darkness:=0.0
+var snow:=0.0
+var visual_time:=0
+var weather:=0
+var festive:=false
+var hide_buildings:=false
+var layer:=0
+var hover:=INVALID_TILE
+var footprint:=1
+var can_place:=true
+var zone_start:=INVALID_TILE
+var show_districts:=false
+var survey_group:=0
+var districts:Array=[]
+var camera:=Camera3D.new()
+var sun:=DirectionalLight3D.new()
+var env:=Environment.new()
+var models:=preload("res://scripts/models.gd").new()
+var focus:=Vector3.ZERO
+var yaw:=PI/4
+var pitch:=deg_to_rad(30)
+var distance:=19.0
+var fly:=false
+var chunks:={}
+var actors:=[]
+var animated_buildings:Dictionary={}
+var effects:Array[MeshInstance3D]=[]
+var marker:=MeshInstance3D.new()
+var overlays:=Node3D.new()
+var overlay_hash:=-1
+var dirty:=true
+var last_region:=Rect2i()
+var last_flags:=-1
+var last_update:=-1000
+var last_actor:=-1000
+var pick_boxes:={}
+var inspecting:=false
+
+func _ready():
+	add_child(camera)
+	get_viewport().size_changed.connect(_rescale)
+	last_height=get_viewport().get_visible_rect().size.y
+	add_child(sun)
+	add_child(overlays)
+	camera.fov=46
+	camera.near=0.035
+	camera.far=820
+	camera.current=true
+	env.background_mode=Environment.BG_COLOR
+	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color=Color("#fff3e3")
+	env.fog_enabled=true
+	env.fog_density=0.003
+	env.fog_sky_affect=0.1
+	camera.environment=env
+	sun.rotation_degrees=Vector3(-52,-34,0)
+	sun.light_color=Color("#fff9f0")
+	sun.shadow_enabled=true
+	sun.directional_shadow_max_distance=53
+	sun.shadow_bias=0.025
+	add_child(marker)
+	marker.mesh=BoxMesh.new()
+	marker.material_override=_marker_material(Color.WHITE)
+	marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	marker.hide()
+	_sync()
+
+func _marker_material(c:Color) -> StandardMaterial3D:
+	var mat:=StandardMaterial3D.new()
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.no_depth_test=true
+	mat.cull_mode=BaseMaterial3D.CULL_BACK
+	mat.albedo_color=c
+	return mat
+
+func _sync():
+	var basis3:=Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,-pitch)
+	camera.basis=basis3
+	if fly:
+		var ray:=-basis3.z
+		var reach:=clampf(camera.position.y/maxf(-ray.y,0.1),0.2,35)
+		focus=camera.position+ray*reach
+		focus.y=0
+	else:
+		var ortho:=camera.projection==Camera3D.PROJECTION_ORTHOGONAL
+		var back:=distance if not ortho else maxf(distance,6.0+distance*0.425/tan(pitch))
+		camera.position=focus+basis3.z*back
+		env.fog_enabled=not ortho
+		camera.size=distance*0.85
+	if map_size>0:
+		env.fog_density=0.0023+0.005*float(weather>0)
+
+func _exit_tree():
+	if fly: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
+func toggle_fly():
+	fly=not fly
+	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if fly else Input.MOUSE_MODE_VISIBLE
+	if fly:
+		env.fog_enabled=true
+		camera.projection=Camera3D.PROJECTION_PERSPECTIVE
+	else:
+		distance=clampf(camera.position.distance_to(focus),1.4,115)
+		pitch=clampf(pitch,0.13,1.52)
+	keep_in_city()
+
+func projection():
+	if fly: toggle_fly()
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL if camera.projection==Camera3D.PROJECTION_PERSPECTIVE else Camera3D.PROJECTION_PERSPECTIVE
+	_sync()
+
+func orbit(delta:Vector2):
+	yaw=wrapf(yaw-delta.x*0.005,-PI,PI)
+	pitch=clampf(pitch+delta.y*0.005,-1.53 if fly else 0.13,1.53)
+	_sync()
+
+func move_camera(direction:Vector2,lift:float,delta:float):
+	var speed:float=(5.0 if fly else maxf(2.0,distance*0.78))*delta
+	if Input.is_key_pressed(KEY_SHIFT): speed*=2.8
+	var step:=Vector3(direction.x,0,direction.y).limit_length()*speed
+	if fly:
+		camera.position+=camera.basis*step+Vector3.UP*lift*speed
+	else:
+		focus+=Basis(Vector3.UP,yaw)*step
+		yaw+=lift*delta*1.45
+	keep_in_city()
+
+func pan(relative:Vector2):
+	var mouse:=get_viewport().get_mouse_position()
+	var before=ground(mouse-relative)
+	var after=ground(mouse)
+	if before!=null and after!=null:
+		focus+=(before-after).limit_length(distance*0.55)
+		keep_in_city()
+
+func ground(point:Vector2):
+	return Plane(Vector3.UP,0).intersects_ray(camera.project_ray_origin(point),camera.project_ray_normal(point))
+
+func tile_under_pointer() -> Vector2i:
+	if fly: return INVALID_TILE
+	var mouse:=get_viewport().get_mouse_position()
+	if inspecting:
+		var origin:=camera.project_ray_origin(mouse)
+		var dir:=camera.project_ray_normal(mouse)
+		var best:=INF
+		var target:=INVALID_TILE
+		for boxes:Array in pick_boxes.values():
+			for entry:Array in boxes:
+				var hit=entry[0].intersects_ray(origin,dir)
+				if hit!=null and origin.distance_squared_to(hit)<best:
+					target=entry[1]
+					best=origin.distance_squared_to(hit)
+		if target!=INVALID_TILE: return target
+	var p=ground(mouse)
+	if p==null: return INVALID_TILE
+	return Vector2i(roundi(p.x),roundi(p.z))
+
+func center_tile() -> Vector2i:
+	return Vector2i(roundi(focus.x),roundi(focus.z)).clamp(Vector2i.ONE,Vector2i.ONE*(map_size-2))
+
+func center_on(tile:Vector2i):
+	if fly: toggle_fly()
+	focus=Vector3(tile.x,0,tile.y)
+	keep_in_city()
+
+func center_world():
+	if fly: toggle_fly()
+	yaw=PI/4
+	pitch=deg_to_rad(30)
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+	distance=get_viewport().get_visible_rect().size.y*sqrt(2.0)/128.0/0.85
+	center_on(Vector2i.ONE*floori(map_size/2.0))
+
+func keep_in_city():
+	var edge:=maxi(map_size-1,0)
+	if fly:
+		camera.position=camera.position.clamp(Vector3(-3,0.12,-3),Vector3(edge+3,150,edge+3))
+	else:
+		focus=focus.clamp(Vector3.ZERO,Vector3(edge,0,edge))
+	_sync()
+
+func zoom_by(factor:float,cursor:bool):
+	if fly:
+		camera.position-=camera.basis.z*(factor-1.0)*4.0
+	else:
+		var point:=get_viewport().get_mouse_position()
+		var before=ground(point)
+		distance=clampf(distance/factor,1.4,115)
+		_sync()
+		var after=ground(point)
+		if cursor and before!=null and after!=null:
+			focus+=(before-after).limit_length(distance*0.4)
+	keep_in_city()
+
+func mark_dirty():
+	dirty=true
+
+func first_view_sprites() -> Array[String]:
+	clear_chunks()
+	last_update=-1000
+	last_region=Rect2i()
+	overlay_hash=-1
+	return []
+
+func clear_chunks():
+	for obj in animated_buildings.values(): obj.queue_free()
+	animated_buildings.clear()
+	for chunk:Dictionary in chunks.values(): chunk.node.queue_free()
+	chunks.clear()
+	pick_boxes.clear()
+
+func batch(groups:Dictionary,id:int,v:int,pos:Vector3,span:float,powered:=false):
+	var key:=Vector2i(id,v)
+	if not groups.has(key): groups[key]=[]
+	groups[key].append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*span),pos),powered])
+
+func refresh_chunk(key:Vector2i):
+	var data:PackedInt32Array=engine.scene_cells(Rect2i(key*CHUNK,Vector2i.ONE*CHUNK))
+	if chunks.has(key):
+		if chunks[key].data==data: return
+		chunks[key].node.queue_free()
+	var node:=Node3D.new()
+	add_child(node)
+	chunks[key]={"node":node,"data":data}
+	var groups:={}
+	var boxes:=[]
+	for i in range(0,data.size(),7):
+		var x:=data[i]
+		var z:=data[i+1]
+		var terrain:=data[i+2]
+		var id:=data[i+3]
+		var span:=data[i+4]
+		var flags:=data[i+5]
+		var mask:=data[i+6]
+		var pos:=Vector3(x,0,z)
+		var style:=absi(hash(Vector2i(x,z)))%4
+		batch(groups,terrain if terrain in [21,42] else 0,style,pos,1.0)
+		if flags&8: batch(groups,1,0,pos,1.0)
+		if flags&2: batch(groups,61,15,pos+Vector3.UP*0.48,1.0)
+		if flags&4 and layer==2: batch(groups,60,15,pos+Vector3.UP*0.065,1.0)
+		if id in [0,21,35,42]: continue
+		if id in [7,9,11,46,47,48]:
+			batch(groups,id,mask,pos,1.0)
+			continue
+		if hide_buildings and id not in [1,34]: continue
+		if id in [43,44,45]:
+			batch(groups,id,style,pos,1.0)
+			continue
+		pos+=Vector3(1,0,1)*(span-1)*0.5
+		if id not in [24,49,78]:
+			batch(groups,id,mask if id==75 else (style%3 if id in [14,5] else 0),pos,span,bool(flags&1))
+		if flags&16: batch(groups,34,0,pos+Vector3.UP*span*0.32,span*0.8)
+		if flags&32:
+			for j in 7: batch(groups,301,0,pos+Vector3((j-3)*0.14,0.04,span*0.49),1.0)
+		if span>1:
+			var bounds:=models.get_mesh(id).get_aabb()
+			boxes.append([AABB(pos+Vector3(-0.38,0,-0.38)*span,Vector3(0.76,bounds.size.y,0.76)*span),Vector2i(x,z)])
+	pick_boxes[key]=boxes
+	for kind:Vector2i in groups:
+		var rows:Array=groups[kind]
+		var mm:=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.use_colors=true
+		mm.use_custom_data=true
+		mm.mesh=models.get_mesh(kind.x,kind.y)
+		mm.instance_count=rows.size()
+		for i in rows.size():
+			mm.set_instance_transform(i,rows[i][0])
+			mm.set_instance_color(i,Color.WHITE)
+			mm.set_instance_custom_data(i,Color(float(rows[i][1]),0,0,1))
+		var mi:=MultiMeshInstance3D.new()
+		mi.multimesh=mm
+		if kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(mi)
+
+const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Bluecar":300,"HorseTraffic":305}
+
+func _traffic(region:Rect2i):
+	var records:PackedInt32Array=engine.render_tiles(region,hide_buildings,layer)
+	var count:=0
+	var fx:=0
+	var occupied:Array[Vector3]=[]
+	var actors_to_draw:Array=[]
+	for i in range(0,records.size(),8):
+		var index:=records[i+2]
+		if index<0 or index>=art.resources.size():continue
+		var asset:String=art.resources[index]
+		if asset in ["GraySmoke","BlackSmoke","Fire"]:
+			var v:=records[i+3]%8
+			var id:=400 if asset=="GraySmoke" else (401 if asset=="BlackSmoke" else 402)
+			var px:=float(records[i+4])/128.0
+			# Source effects attach to the building frame; put smoke at the
+			# roof and fire on its affected lot.
+			var py:=float(records[i+5])/64.0
+			var pos:=Vector3(records[i]+px-0.35,0.55+maxf(0,-py),records[i+1]-px-0.35)
+			if id==402: pos.y=0.14
+			_fx(fx,id,v,pos,1.0)
+			fx+=1
+			continue
+		if not ACTOR_MODELS.has(asset): continue
+		var kind:=records[i+7]
+		var pedestrian:=asset in ["Actor/pedestrian","Actor/woman"]
+		var boat:=kind==8
+		if kind not in [6,8] and asset not in ["Bluecar","HorseTraffic"]:continue
+		var dir:=float(records[i+3])
+		if kind==1: 
+			if dir>=8: dir=fmod(dir,4.0)*2.0
+			dir=(dir/2.0+1.0) if dir==0 or dir==4 else (1.0-dir/2.0)
+			dir=fposmod(dir,4.0)
+		elif pedestrian: dir=floorf(dir/4.0)
+		var angle:float=-PI*0.5*dir
+		var forward:=Vector3(cos(angle),0,-sin(angle))
+		var dx:=records[i+4]/128.0
+		var dz:=records[i+5]/64.0
+		var elevated:=asset=="Actor/train" and layer==3
+		var pos:=Vector3(records[i]+dx+dz,-0.035 if boat else (0.55 if elevated else 0.053),records[i+1]+dz-dx)
+		if not boat and kind!=1: 
+			if pedestrian: pos+=forward.cross(Vector3.UP)*0.40
+			elif not elevated: pos+=forward.cross(Vector3.UP)*0.18
+		var priority:int=0 if asset in ["Actor/firetruck","Actor/ambulance","Actor/policecar","Actor/pumpwagon","Actor/bus","Actor/train"] else 1
+		actors_to_draw.append([priority,ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset])
+	actors_to_draw.sort_custom(func(a,b):return a[0]<b[0])
+	for row in actors_to_draw:
+		var id:int=row[1]
+		var pos:Vector3=row[2]
+		if not row[4] and not row[5]:
+			var overlap:=false
+			for p in occupied:
+				if p.distance_squared_to(pos)<0.24: overlap=true;break
+			if overlap: continue
+			occupied.append(pos)
+		if count==actors.size():
+			var obj:=MeshInstance3D.new()
+			add_child(obj)
+			actors.append(obj)
+		var actor:MeshInstance3D=actors[count]
+		var gait:=int(visual_time/100.0)%8 if id in [301,304,305,306,307,308] else 0
+		actor.mesh=models.get_mesh(id,gait)
+		actor.position=pos
+		actor.rotation.y=row[3]
+		actor.show()
+		count+=1
+	for i in range(count,actors.size()): actors[i].hide()
+	fx=_holiday_and_aircraft(fx,region)
+	for i in range(fx,effects.size()):effects[i].hide()
+	_animate_buildings()
+
+func _overlay(a:Vector2i,b:Vector2i,col:Color):
+	var tile:=MeshInstance3D.new()
+	tile.mesh=BoxMesh.new()
+	tile.material_override=_marker_material(col)
+	tile.scale=Vector3(b.x-a.x+1,0.018,b.y-a.y+1)
+	tile.position=Vector3((a.x+b.x)*0.5,0.08,(a.y+b.y)*0.5)
+	tile.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	overlays.add_child(tile)
+
+func update_view():
+	if not visible or map_size<=0:return
+	var t:=Time.get_ticks_msec()
+	sun.light_energy=lerpf(0.48,0.09,darkness)
+	env.ambient_light_energy=lerpf(0.60,0.39,darkness)
+	env.ambient_light_color=Color("#f4f7ff").lerp(Color("#9ab9f0"),darkness)
+	env.background_color=Color("#a4d2eb").lerp(Color("#152139"),darkness)
+	env.fog_light_color=env.background_color
+	models.mat.set_shader_parameter("dusk",darkness)
+	models.mat.set_shader_parameter("snow",snow)
+	var flags:=int(hide_buildings)+layer*2
+	if last_flags!=flags:
+		clear_chunks()
+		last_flags=flags
+		last_update=-1000
+	var view:=get_viewport().get_visible_rect().size
+	var radius:=clampi(ceili(distance*1.9),40,74) if not fly else 52
+	if camera.projection==Camera3D.PROJECTION_ORTHOGONAL:
+		radius=clampi(ceili(4+camera.size*0.5*Vector2(view.x/view.y,1.0/sin(pitch)).length()),22,80)
+	var center:=center_tile()
+	var region:=Rect2i(center-Vector2i.ONE*radius,Vector2i.ONE*(radius*2+1)).intersection(Rect2i(0,0,map_size,map_size))
+	if region!=last_region or (dirty and t-last_update>245) or chunks.is_empty():
+		var updated:=dirty and t-last_update>245
+		var first:=region.position/CHUNK
+		var last:=(region.end-Vector2i.ONE)/CHUNK
+		for key:Vector2i in chunks.keys():
+			if key.x<first.x or key.y<first.y or key.x>last.x or key.y>last.y:
+				chunks[key].node.queue_free()
+				chunks.erase(key)
+				pick_boxes.erase(key)
+		for z in range(first.y,last.y+1):
+			for x in range(first.x,last.x+1):
+				var key:=Vector2i(x,z)
+				if updated or not chunks.has(key): refresh_chunk(key)
+		if updated:
+			dirty=false
+			last_update=t
+		last_region=region
+	if t-last_actor>=65:
+		_traffic(Rect2i(center-Vector2i.ONE*19,Vector2i.ONE*39))
+		last_actor=t
+	var fingerprint:=hash([show_districts,districts,survey_group,region if survey_group else 0])
+	if fingerprint!=overlay_hash:
+		overlay_hash=fingerprint
+		for child in overlays.get_children():child.queue_free()
+		if show_districts:
+			for d:Dictionary in districts:
+				_overlay(d.start,d.end,Color.from_hsv(d.type*0.112,0.65,0.98,0.23))
+		if survey_group:
+			var deposits:PackedInt32Array=engine.deposit_tiles(region,survey_group)
+			for i in range(0,deposits.size(),3):
+				var tile:=Vector2i(deposits[i],deposits[i+1])
+				_overlay(tile,tile,Color(0.96,0.67,0.11,0.44))
+	marker.visible=not fly and hover.x>=1 and hover.y>=1 and hover.x<map_size-1 and hover.y<map_size-1
+	if marker.visible:
+		var a:=hover if zone_start==INVALID_TILE else hover.min(zone_start)
+		var b:=hover+Vector2i.ONE*(footprint-1) if zone_start==INVALID_TILE else hover.max(zone_start)
+		marker.position=Vector3((a.x+b.x)*0.5,0.075,(a.y+b.y)*0.5)
+		marker.scale=Vector3(b.x-a.x+0.975,0.017,b.y-a.y+0.975)
+		marker.material_override.albedo_color=Color(0.19,0.88,0.13,0.42) if can_place else Color(1,0.24,0.14,0.48)
+
+var overview:MeshInstance3D
+func set_overview(tex:Texture2D):
+	if overview==null:
+		overview=MeshInstance3D.new()
+		add_child(overview)
+		overview.mesh=PlaneMesh.new()
+		overview.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var material:=StandardMaterial3D.new()
+		material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		overview.material_override=material
+	if overview.material_override.albedo_texture!=tex:
+		overview.material_override.albedo_texture=tex
+		overview.mesh.size=Vector2.ONE*map_size
+		overview.position=Vector3((map_size-1)*0.5,-0.16,(map_size-1)*0.5)
+
+var last_height:=0.0
+func _rescale():
+	var height:=get_viewport().get_visible_rect().size.y
+	if last_height>0 and height>0 and camera.projection==Camera3D.PROJECTION_ORTHOGONAL:
+		distance=clampf(distance*height/last_height,1.4,115)
+		_sync()
+	if height>0: last_height=height
+
+func _animate_buildings():
+	var keep:Dictionary={}
+	if not hide_buildings:
+		for chunk in chunks.values():
+			var d:PackedInt32Array=chunk.data
+			for i in range(0,d.size(),7):
+				var id:=d[i+3]
+				if id not in [24,49,78]:continue
+				var key:=Vector2i(d[i],d[i+1])
+				var span:=float(d[i+4])
+				var obj:MeshInstance3D
+				if animated_buildings.has(key):obj=animated_buildings[key]
+				else:
+					obj=MeshInstance3D.new()
+					add_child(obj)
+					animated_buildings[key]=obj
+				# Turbine phases are from the simulation, the wheel moves only
+				# when operating frames indicate an occupied/active park.
+				var phase:=int(visual_time / 100.0)%24 if id!=78 or d[i+6]>0 else 0
+				obj.mesh=models.get_mesh(id,phase)
+				obj.position=Vector3(key.x+(span-1)*0.5,0,key.y+(span-1)*0.5)
+				obj.scale=Vector3.ONE*span
+				keep[key]=true
+	for key in animated_buildings.keys():
+		if not keep.has(key):
+			animated_buildings[key].queue_free()
+			animated_buildings.erase(key)
+
+
+func _fx(i:int,id:int,v:int,pos:Vector3,span:float,angle:=0.0):
+	if i==effects.size():
+		var node:=MeshInstance3D.new()
+		add_child(node)
+		node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		effects.append(node)
+	var obj:=effects[i]
+	obj.mesh=models.get_mesh(id,v)
+	obj.position=pos
+	obj.scale=Vector3.ONE*span
+	obj.rotation.y=angle
+	obj.show()
+
+func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
+	if hide_buildings:return fx
+	for chunk in chunks.values():
+		var d:PackedInt32Array=chunk.data
+		for i in range(0,d.size(),7):
+			var id:=d[i+3]
+			var p:=Vector2i(d[i],d[i+1])
+			if not region.has_point(p):continue
+			var span:=float(d[i+4])
+			var pos:=Vector3(p.x+(span-1)*0.5,0,p.y+(span-1)*0.5)
+			if id==14:
+				_fx(fx,406,int(visual_time/130.0)%12,pos+Vector3(0.261,0.011,0.134)*span,span)
+				fx+=1
+				_fx(fx,400,int(visual_time/155.0)%8,pos+Vector3(0.313,0.101,-0.045)*span,span*0.177)
+				fx+=1
+			if festive and id==75 and d[i+6]==4:
+				_fx(fx,403,0,pos,1.0)
+				fx+=1
+			if festive and id in [101,102,106,64,65,66] and darkness>0.15:
+				_fx(fx,404,0,pos,span)
+				fx+=1
+			if id==76:
+				# Visible aircraft make a closed approach/departure orbit around
+				# the airport; keep the whole flight in the real 3D world.
+				var a:=fposmod(visual_time/26000.0+p.x*0.01,1.0)*TAU
+				var plane:=pos+Vector3(cos(a)*7.0,1.0+(1.0-cos(a))*1.8,sin(a)*7.0)
+				_fx(fx,405,0,plane,1.0,-a-PI/2)
+				fx+=1
+	return fx

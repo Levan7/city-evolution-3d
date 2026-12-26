@@ -1,0 +1,13 @@
+game/.godot/
+build/
+Godot
+*.log
+game/bin/*.dll
+game/bin/*.so
+game/bin/*.dylib
+build-windows-cross/
+windows-release/
+*.pck
+*.exe
+*.bak
+*.tmp

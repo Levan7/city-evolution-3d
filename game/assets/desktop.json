@@ -1,0 +1,1422 @@
+{
+ "newgame": [
+  {
+   "rect": [
+    36.22641509433962,
+    0,
+    1207.5471698113208,
+    107.82608695652173
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "CREATE YOUR WORLD",
+   "images": {},
+   "pt": 30,
+   "align": "center"
+  },
+  {
+   "rect": [
+    36.22641509433962,
+    107.82608695652173,
+    402.5157232704403,
+    40.57971014492752
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "WORLD SETTINGS",
+   "images": {},
+   "pt": 22,
+   "align": "center"
+  },
+  {
+   "rect": [
+    36.22641509433962,
+    148.40579710144925,
+    402.5157232704403,
+    81.15942028985506
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Choose how much land you want.",
+   "images": {},
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    37.72641509433962,
+    242.14492753623185,
+    52.99999999999999,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "MapSizePrev",
+   "text": "‹",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "center"
+  },
+  {
+   "rect": [
+    92.22641509433961,
+    229.56521739130432,
+    290.5157232704403,
+    81.15942028985506
+   ],
+   "kind": "Paragraph",
+   "id": "MapSizeParagraph",
+   "text": "Medium-small 100 x 100",
+   "images": {},
+   "pt": 20,
+   "align": "center"
+  },
+  {
+   "rect": [
+    384.24213836477986,
+    242.14492753623185,
+    53.0,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "MapSizeNext",
+   "text": "›",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "center"
+  },
+  {
+   "rect": [
+    36.22641509433962,
+    310.7246376811594,
+    357.7917540181691,
+    81.15942028985506
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Start with a village",
+   "images": {},
+   "pt": 20,
+   "align": "center"
+  },
+  {
+   "rect": [
+    400.38015373864437,
+    335.3043478260869,
+    32,
+    32
+   ],
+   "kind": "CheckButton",
+   "id": "WithVillage",
+   "text": "",
+   "images": {
+    "image": "images/gui/checkbox/checkbox.png",
+    "image-checked": "images/gui/checkbox/checkbox_checked.png"
+   },
+   "pt": 16,
+   "align": "center"
+  },
+  {
+   "rect": [
+    36.22641509433962,
+    391.88405797101444,
+    357.7917540181691,
+    81.15942028985506
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Remove trees",
+   "images": {},
+   "pt": 20,
+   "align": "center"
+  },
+  {
+   "rect": [
+    400.38015373864437,
+    416.463768115942,
+    32,
+    32
+   ],
+   "kind": "CheckButton",
+   "id": "WithoutTrees",
+   "text": "",
+   "images": {
+    "image": "images/gui/checkbox/checkbox.png",
+    "image-checked": "images/gui/checkbox/checkbox_checked.png"
+   },
+   "pt": 16,
+   "align": "center"
+  },
+  {
+   "rect": [
+    36.22641509433962,
+    473.0434782608695,
+    402.5157232704403,
+    81.159420289855
+   ],
+   "kind": "Paragraph",
+   "id": "WorldSetupSummary",
+   "text": "Empty world: no buildings or roads. Start with $200,000.",
+   "images": {},
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    97.48427672955975,
+    572.782608695652,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "WorldSeed",
+   "text": "Seed · Shuffle",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    97.48427672955975,
+    653.942028985507,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "WorldGoal",
+   "text": "Sandbox",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    438.7421383647799,
+    107.82608695652173,
+    402.51572327044033,
+    44.000000000000014
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "LANDSCAPE",
+   "images": {},
+   "pt": 22,
+   "align": "center"
+  },
+  {
+   "rect": [
+    500.0000000000001,
+    165.1195652173913,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "RiverDelta",
+   "text": "River delta",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    500.0000000000001,
+    235.70652173913044,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "DesertArea",
+   "text": "Semi-desert",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    500.0000000000001,
+    306.29347826086956,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "TemperateArea",
+   "text": "Temperate",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    500.0000000000001,
+    376.8804347826087,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "SwampArea",
+   "text": "Swamp",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    500.0000000000001,
+    447.4673913043478,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "BarrenArea",
+   "text": "Barren flatland",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    500.0000000000001,
+    518.054347826087,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "EstuaryArea",
+   "text": "Wide estuary",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    500.0000000000001,
+    588.641304347826,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "RandomLandscape",
+   "text": "Random landscape",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    438.7421383647799,
+    645.9347826086956,
+    402.51572327044033,
+    70.58695652173913
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Generated landscapes use the seed.",
+   "images": {},
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    841.2578616352203,
+    107.82608695652173,
+    402.5157232704403,
+    44.000000000000014
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "READY-MADE CITIES",
+   "images": {},
+   "pt": 22,
+   "align": "center"
+  },
+  {
+   "rect": [
+    902.5157232704404,
+    165.1195652173913,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "File0",
+   "text": "Scenario 1234567890",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    902.5157232704404,
+    235.70652173913044,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "File1",
+   "text": "Scenario 1234567890",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    902.5157232704404,
+    306.29347826086956,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "File2",
+   "text": "Scenario 1234567890",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    902.5157232704404,
+    376.8804347826087,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "File3",
+   "text": "Scenario 1234567890",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    902.5157232704404,
+    447.4673913043478,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "File4",
+   "text": "Scenario 1234567890",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    902.5157232704404,
+    518.054347826087,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "File5",
+   "text": "Scenario 1234567890",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    841.2578616352203,
+    645.9347826086956,
+    402.5157232704403,
+    70.58695652173913
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "These cities have their own map size.",
+   "images": {},
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    36.22641509433962,
+    727.2608695652174,
+    267,
+    62
+   ],
+   "kind": "Button",
+   "id": "BackButton",
+   "text": "Back",
+   "images": {
+    "image": "images/mainmenu/buttons/back.png",
+    "image-hover": "images/mainmenu/buttons/back-hover.png",
+    "image-clicked": "images/mainmenu/buttons/back-clicked.png"
+   },
+   "pt": 22,
+   "align": "left"
+  },
+  {
+   "rect": [
+    976.7735849056603,
+    727.2608695652174,
+    267,
+    62
+   ],
+   "kind": "Button",
+   "id": "StartButton",
+   "text": "Create World",
+   "images": {
+    "image": "images/mainmenu/buttons/start.png",
+    "image-hover": "images/mainmenu/buttons/start-hover.png",
+    "image-clicked": "images/mainmenu/buttons/start-clicked.png"
+   },
+   "pt": 22,
+   "align": "right"
+  },
+  {
+   "rect": [
+    902.5157232704404,
+    588.6413043478262,
+    280,
+    44
+   ],
+   "kind": "CheckButton",
+   "id": "File6",
+   "text": "Scenario 1234567890",
+   "images": {
+    "image": "images/readable/choice-normal.png",
+    "image-hover": "images/readable/choice-hover.png",
+    "image-clicked": "images/readable/choice-hover.png",
+    "image-checked": "images/readable/choice-hover.png"
+   },
+   "pt": 18,
+   "align": "center"
+  }
+ ],
+ "loadgame": [
+  {
+   "rect": [
+    0,
+    0,
+    1280.0,
+    228.57142857142856
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Load Game",
+   "images": {},
+   "pt": 30,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    277.69047619047615,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File0",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    325.30952380952374,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File1",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    372.92857142857133,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File2",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    420.5476190476189,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File3",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    468.1666666666665,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File4",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    515.7857142857141,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File5",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    563.4047619047617,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "Autosave",
+   "text": "Autosave",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    75.0,
+    673.7619047619048,
+    267,
+    62
+   ],
+   "kind": "Button",
+   "id": "BackButton",
+   "text": "Back",
+   "images": {
+    "image": "images/mainmenu/buttons/back.png",
+    "image-hover": "images/mainmenu/buttons/back-hover.png",
+    "image-clicked": "images/mainmenu/buttons/back-clicked.png"
+   },
+   "pt": 22,
+   "align": "left"
+  },
+  {
+   "rect": [
+    938.0,
+    673.7619047619048,
+    267,
+    62
+   ],
+   "kind": "Button",
+   "id": "LoadButton",
+   "text": "Load",
+   "images": {
+    "image": "images/mainmenu/buttons/start.png",
+    "image-hover": "images/mainmenu/buttons/start-hover.png",
+    "image-clicked": "images/mainmenu/buttons/start-clicked.png"
+   },
+   "pt": 22,
+   "align": "right"
+  }
+ ],
+ "savegame": [
+  {
+   "rect": [
+    0,
+    0,
+    1280.0,
+    228.57142857142856
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Save Game",
+   "images": {},
+   "pt": 30,
+   "align": "center"
+  },
+  {
+   "rect": [
+    176.55172413793105,
+    228.57142857142856,
+    441.37931034482756,
+    47.61904761904759
+   ],
+   "kind": "Paragraph",
+   "id": "SaveName",
+   "text": "Optional name",
+   "images": {},
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    277.69047619047615,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File0",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    325.30952380952374,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File1",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    372.92857142857133,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File2",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    420.5476190476189,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File3",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    468.1666666666665,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File4",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    177.55172413793105,
+    515.7857142857141,
+    439.37931034482756,
+    44.61904761904759
+   ],
+   "kind": "CheckButton",
+   "id": "File5",
+   "text": "Savegame 123456789012345678901234567890",
+   "images": {
+    "image": "images/gui/buttons/savebutton.png",
+    "image-hover": "images/gui/buttons/savebutton-hover.png",
+    "image-clicked": "images/gui/buttons/savebutton-clicked.png",
+    "image-checked": "images/gui/buttons/savebutton-checked.png"
+   },
+   "pt": 18,
+   "align": "center"
+  },
+  {
+   "rect": [
+    75.0,
+    673.7619047619048,
+    267,
+    62
+   ],
+   "kind": "Button",
+   "id": "BackButton",
+   "text": "Back",
+   "images": {
+    "image": "images/mainmenu/buttons/back.png",
+    "image-hover": "images/mainmenu/buttons/back-hover.png",
+    "image-clicked": "images/mainmenu/buttons/back-clicked.png"
+   },
+   "pt": 22,
+   "align": "left"
+  },
+  {
+   "rect": [
+    938.0,
+    673.7619047619048,
+    267,
+    62
+   ],
+   "kind": "Button",
+   "id": "SaveButton",
+   "text": "Save",
+   "images": {
+    "image": "images/mainmenu/buttons/start.png",
+    "image-hover": "images/mainmenu/buttons/start-hover.png",
+    "image-clicked": "images/mainmenu/buttons/start-clicked.png"
+   },
+   "pt": 22,
+   "align": "right"
+  }
+ ],
+ "options": [
+  {
+   "rect": [
+    0,
+    0,
+    1280.0,
+    160.0
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Options",
+   "images": {},
+   "pt": 30,
+   "align": "center"
+  },
+  {
+   "rect": [
+    116.36363636363636,
+    160.0,
+    581.8181818181818,
+    80.0
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Background Music",
+   "images": {},
+   "pt": 20,
+   "align": "left"
+  },
+  {
+   "rect": [
+    767.1515151515151,
+    172.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "MusicVolumeMinus",
+   "text": "−",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "center"
+  },
+  {
+   "rect": [
+    959.090909090909,
+    173.0,
+    60,
+    54
+   ],
+   "kind": "CheckButton",
+   "id": "BackgroundMusic",
+   "text": "",
+   "images": {
+    "image": "images/mainmenu/settings/music-off.png",
+    "image-checked": "images/mainmenu/settings/music-on.png"
+   },
+   "pt": 16,
+   "align": "center"
+  },
+  {
+   "rect": [
+    1155.030303030303,
+    172.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "MusicVolumePlus",
+   "text": "+",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "center"
+  },
+  {
+   "rect": [
+    130.36363636363637,
+    252.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "TrackPrev",
+   "text": "‹",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "right"
+  },
+  {
+   "rect": [
+    186.36363636363637,
+    240.0,
+    1023.6363636363636,
+    80.0
+   ],
+   "kind": "Paragraph",
+   "id": "musicParagraph",
+   "text": "02 - Robert van Herk - City Blues.ogg playing",
+   "images": {},
+   "pt": 17,
+   "align": "center"
+  },
+  {
+   "rect": [
+    1210.0,
+    252.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "TrackNext",
+   "text": "›",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "left"
+  },
+  {
+   "rect": [
+    116.36363636363636,
+    320.0,
+    581.8181818181818,
+    80.0
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Sound Effects",
+   "images": {},
+   "pt": 20,
+   "align": "left"
+  },
+  {
+   "rect": [
+    767.1515151515151,
+    332.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "FXVolumeMinus",
+   "text": "−",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "center"
+  },
+  {
+   "rect": [
+    960.590909090909,
+    331.5,
+    57,
+    57
+   ],
+   "kind": "CheckButton",
+   "id": "SoundFX",
+   "text": "",
+   "images": {
+    "image": "images/mainmenu/settings/sound-off.png",
+    "image-checked": "images/mainmenu/settings/sound-on.png"
+   },
+   "pt": 16,
+   "align": "center"
+  },
+  {
+   "rect": [
+    1155.030303030303,
+    332.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "FXVolumePlus",
+   "text": "+",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "center"
+  },
+  {
+   "rect": [
+    116.36363636363636,
+    400.0,
+    581.8181818181818,
+    80.0
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Resolution",
+   "images": {},
+   "pt": 20,
+   "align": "left"
+  },
+  {
+   "rect": [
+    712.1818181818181,
+    412.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "ResolutionPrev",
+   "text": "‹",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "right"
+  },
+  {
+   "rect": [
+    768.1818181818181,
+    400.0,
+    441.81818181818187,
+    80.0
+   ],
+   "kind": "Paragraph",
+   "id": "resolutionParagraph",
+   "text": "1024x768",
+   "images": {},
+   "pt": 17,
+   "align": "center"
+  },
+  {
+   "rect": [
+    1210.0,
+    412.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "ResolutionNext",
+   "text": "›",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "left"
+  },
+  {
+   "rect": [
+    116.36363636363636,
+    480.0,
+    581.8181818181818,
+    80.0
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Map Size",
+   "images": {},
+   "pt": 20,
+   "align": "left"
+  },
+  {
+   "rect": [
+    712.1818181818181,
+    492.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "WorldLenPrev",
+   "text": "‹",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "right"
+  },
+  {
+   "rect": [
+    768.1818181818181,
+    480.0,
+    441.81818181818187,
+    80.0
+   ],
+   "kind": "Paragraph",
+   "id": "WorldLenParagraph",
+   "text": "100",
+   "images": {},
+   "pt": 17,
+   "align": "center"
+  },
+  {
+   "rect": [
+    1210.0,
+    492.0,
+    56,
+    56
+   ],
+   "kind": "CheckButton",
+   "id": "WorldLenNext",
+   "text": "›",
+   "images": {
+    "image": "images/evolution/options-round-normal.png",
+    "image-hover": "images/evolution/options-round-hover.png",
+    "image-clicked": "images/evolution/options-round-pressed.png"
+   },
+   "pt": 25,
+   "align": "left"
+  },
+  {
+   "rect": [
+    116.36363636363636,
+    560.0,
+    581.8181818181818,
+    80.0
+   ],
+   "kind": "Paragraph",
+   "id": "",
+   "text": "Fullscreen",
+   "images": {},
+   "pt": 20,
+   "align": "left"
+  },
+  {
+   "rect": [
+    957.090909090909,
+    574.0,
+    64,
+    52
+   ],
+   "kind": "CheckButton",
+   "id": "Fullscreen",
+   "text": "",
+   "images": {
+    "image": "images/mainmenu/settings/windowed.png",
+    "image-checked": "images/mainmenu/settings/fullscreen.png"
+   },
+   "pt": 16,
+   "align": "center"
+  },
+  {
+   "rect": [
+    116.36363636363636,
+    740.0,
+    320,
+    40
+   ],
+   "kind": "Button",
+   "id": "Soundtrack",
+   "text": "Soundtrack: Default",
+   "images": {
+    "image": "images/readable/plate-320-normal.png",
+    "image-hover": "images/readable/plate-320-hover.png"
+   },
+   "pt": 17,
+   "align": "left"
+  },
+  {
+   "rect": [
+    1013.0,
+    729.0,
+    267,
+    62
+   ],
+   "kind": "Button",
+   "id": "BackButton",
+   "text": "Ok",
+   "images": {
+    "image": "images/mainmenu/buttons/start.png",
+    "image-hover": "images/mainmenu/buttons/start-hover.png",
+    "image-clicked": "images/mainmenu/buttons/start-clicked.png"
+   },
+   "pt": 22,
+   "align": "right"
+  }
+ ],
+ "credits": [
+  {
+   "rect": [
+    10.0,
+    10.0,
+    220,
+    38
+   ],
+   "kind": "Button",
+   "id": "AboutCreditsButton",
+   "text": "City Evolution",
+   "images": {
+    "image": "images/readable/plate-320-normal.png",
+    "image-hover": "images/readable/plate-320-hover.png"
+   },
+   "pt": 17,
+   "align": "center"
+  },
+  {
+   "rect": [
+    250.0,
+    10.0,
+    220,
+    38
+   ],
+   "kind": "Button",
+   "id": "UpstreamCreditsButton",
+   "text": "Upstream credits",
+   "images": {
+    "image": "images/readable/plate-320-normal.png",
+    "image-hover": "images/readable/plate-320-hover.png"
+   },
+   "pt": 17,
+   "align": "center"
+  },
+  {
+   "rect": [
+    530.0,
+    752.0,
+    220,
+    38
+   ],
+   "kind": "Button",
+   "id": "BackButton",
+   "text": "Back",
+   "images": {
+    "image": "images/readable/plate-320-normal.png",
+    "image-hover": "images/readable/plate-320-hover.png"
+   },
+   "pt": 17,
+   "align": "center"
+  }
+ ],
+ "modes": [
+  [
+   "images/gui/mapview/roundbuttons/round_resident.png",
+   "Show map outline"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_food.png",
+   "Show nourishments"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_ub40.png",
+   "Show unemployment"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_electrics.png",
+   "Show power supply"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_fire.png",
+   "Show fire department cover"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_sport.png",
+   "Show sport cover"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_health.png",
+   "Show medical care"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_road.png",
+   "Show traffic density"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_pollution.png",
+   "Show pollution density"
+  ],
+  [
+   "images/gui/mapview/roundbuttons/round_coal.png",
+   "Show coal depots"
+  ]
+ ]
+}

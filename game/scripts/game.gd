@@ -1,0 +1,1795 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+extends Node
+
+const Art = preload("res://scripts/city_art.gd")
+const MapView = preload("res://scripts/city_map.gd")
+const UI = preload("res://scripts/city_theme.gd")
+const TradeChart = preload("res://scripts/trade_chart.gd")
+const WeatherView = preload("res://scripts/weather.gd")
+const Help = preload("res://scripts/help.gd")
+const QUICK_SAVE := "user://Quick Save.scn.gz"
+const AUTO_SAVE := "user://Autosave.scn.gz"
+const AUTO_SAVE_SECONDS := 1800.0
+const LANDSCAPES := ["River Delta", "Semi-Desert", "Temperate", "Swamp / Wetland", "Flatland", "Wide Estuary", "Random Landscape"]
+const GOALS := ["Sandbox", "Clean grid", "Export port"]
+const PARK := 75
+const SURVEY_GROUPS := {8: "Coal", 97: "Gold", 98: "Oil"}
+const SIZES := [50, 100, 150, 200, 300, 400]
+const WEATHER := ["Clear", "Clouds", "Rain", "Storm", "Snow"]
+const TOOLS := {"Tools": [0, -1, -2, -3], "Homes": [4, 36, 37, 38, 39, 40, 64, 65, 66, 101, 102, 103, 104, 106], "Food": [6, 5, 41, 53, 54, 79, 93, 94, 95, 96], "Services": [26, 13, 30, 22, 31, 63, 70, 88, 89], "Streets": [7, 11, 85], "Buses": [55, 56], "Rail": [9, 57], "Metro": [60, 58], "Elevated": [61, 59], "Freight": [17, 51, 71, 87], "Power": [1, 10, 2, 3, 24, 74, 49, 82, 83], "Mining": [8, 15, 97, 98], "Industry": [29, 27, 28, 12, 18, 52, 67, 68, 69, 72, 73, 86, 99, 100], "Land": [19, 16, 20, 14, 75, 80, 81, 84], "Civic": [25, 23, 62, 76, 77, 78, 90, 91, 92, 105, 107, 108, 109, 110]}
+const CATEGORIES := {"Tools": "images/readable/BPPointerButton-category.png", "Homes": "images/readable/BPResidenceButton-category.png", "Food": "images/readable/BPFarmButton-category.png", "Services": "images/readable/BPSchoolButton-category.png", "Streets": "images/readable/BPTransportButton-category.png", "Buses": "images/readable/BPBusButton-category.png", "Rail": "images/readable/BPRailButton-category.png", "Metro": "images/readable/BPMetroButton-category.png", "Elevated": "images/readable/BPElevatedButton-category.png", "Freight": "images/readable/BPFreightButton-category.png", "Power": "images/readable/BPPowerButton-category.png", "Mining": "images/readable/BPMiningButton-category.png", "Industry": "images/readable/BPIndustryButton-category.png", "Land": "images/readable/BPLandButton-category.png", "Civic": "images/readable/BPCivicButton-category.png"}
+const ICONS := {0: 'images/readable/BPMPointerButton-building.png', -1: 'images/readable/BPMBullDozeButton-building.png', -2: 'images/readable/BPMWaterButton-building.png', -3: 'images/readable/BPMEvacuateButton-building.png', 4: 'images/readable/BPMResidence1Button-building.png', 36: 'images/readable/BPMResidence2Button-building.png', 37: 'images/readable/BPMResidence3Button-building.png', 38: 'images/readable/BPMResidence4Button-building.png', 39: 'images/readable/BPMResidence5Button-building.png', 40: 'images/readable/BPMResidence6Button-building.png', 64: 'images/catalog/BuildIvory.png', 65: 'images/catalog/BuildBrick.png', 66: 'images/catalog/BuildSand.png', 101: 'images/tiles/dacha.png', 102: 'images/tiles/villa.png', 103: 'images/tiles/luxuryhome.png', 104: 'images/tiles/residentialtower.png', 106: 'images/tiles/gothic-home.png', 6: 'images/readable/BPMMarketButton-building.png', 5: 'images/readable/BPMFarmButton-building.png', 41: 'images/readable/BPMWaterwellButton-building.png', 53: 'images/readable/BPMCafeButton-building.png', 54: 'images/readable/BPMFoodHallButton-building.png', 79: 'images/tiles/fishing-station.png', 93: 'images/tiles/city-vineyard.png', 94: 'images/tiles/city-winery.png', 95: 'images/tiles/sparkling-cellar.png', 96: 'images/tiles/city-distillery.png', 26: 'images/readable/BPMSchoolButton-building.png', 13: 'images/readable/BPMUniversityButton-building.png', 30: 'images/readable/BPMFireButton-building.png', 22: 'images/readable/BPMHealthButton-building.png', 31: 'images/tiles/lower-revamp10-sports-00.png', 63: 'images/catalog/BuildPolice.png', 70: 'images/tiles/football-stadium.png', 88: 'images/tiles/regional-hospital.png', 89: 'images/tiles/university-campus.png', 7: 'images/readable/BPMTrackButton-building.png', 11: 'images/readable/BPMStreetButton-building.png', 85: 'images/tiles/ev-charging.png', 55: 'images/readable/BPMBusStopButton-building.png', 56: 'images/readable/BPMBusTerminalButton-building.png', 9: 'images/readable/BPMRailButton-building.png', 57: 'images/readable/BPMRailStationButton-building.png', 60: 'images/readable/BPMMetroTrackButton-building.png', 58: 'images/readable/BPMMetroStationButton-building.png', 61: 'images/readable/BPMElevatedTrackButton-building.png', 59: 'images/readable/BPMElevatedStationButton-building.png', 17: 'images/readable/BPMPortButton-building.png', 51: 'images/readable/BPMWarehouseButton-building.png', 71: 'images/tiles/large-warehouse.png', 87: 'images/tiles/delivery-hub.png', 1: 'images/readable/BPMPowerLineButton-building.png', 10: 'images/readable/BPMCoalPSButton-building.png', 2: 'images/readable/BPMSolarPSButton-building.png', 3: 'images/readable/BPMSubstationButton-building.png', 24: 'images/tiles/windmill1w.png', 74: 'images/tiles/nuclear-power.png', 49: 'images/tiles/art01-scale-wind-turbine-00.png', 82: 'images/tiles/utility-solar-farm.png', 83: 'images/tiles/grid-battery.png', 8: 'images/readable/BPMCoalButton-building.png', 15: 'images/readable/BPMOreButton-building.png', 97: 'images/tiles/gold-mine.png', 98: 'images/tiles/oil-well.png', 29: 'images/readable/BPMPotteryButton-building.png', 27: 'images/readable/BPMBlacksmithButton-building.png', 28: 'images/readable/BPMMillButton-building.png', 12: 'images/readable/BPMLIndustryButton-building.png', 18: 'images/readable/BPMHIndustryButton-building.png', 52: 'images/readable/BPMTechCampusButton-building.png', 67: 'images/catalog/BuildGlass.png', 68: 'images/catalog/BuildBronze.png', 69: 'images/catalog/BuildDeco.png', 72: 'images/tiles/computer-factory.png', 73: 'images/tiles/car-factory.png', 86: 'images/tiles/data-center.png', 99: 'images/tiles/oil-refinery.png', 100: 'images/tiles/jewelry-shop.png', 19: 'images/readable/BPMParkButton-building.png', 16: 'images/readable/BPMTipButton-building.png', 20: 'images/readable/BPMRecycleButton-building.png', 14: 'images/readable/BPMCommuneButton-building.png', 75: 'images/readable/BPMCityParkButton-building.png', 80: 'images/tiles/wood-farm.png', 81: 'images/tiles/lumber-sawmill.png', 84: 'images/tiles/waste-energy.png', 25: 'images/readable/BPMMonumentButton-building.png', 23: 'images/readable/BPMRocketButton-building.png', 62: 'images/help-art01/GeorgianChurch-icon.png', 76: 'images/tiles/airport.png', 77: 'images/tiles/racing-circuit.png', 78: 'images/tiles/amusement-park.png', 90: 'images/tiles/city-hotel.png', 91: 'images/tiles/convention-center.png', 92: 'images/tiles/city-museum.png', 105: 'images/tiles/cinema.png', 107: 'images/tiles/gothic-city-hall.png', 108: 'images/tiles/parliament.png', 109: 'images/tiles/courthouse.png', 110: 'images/tiles/municipal-bank.png'}
+const CAPTIONS := {64: ['Ivory homes', 12, 52, 52, 53], 65: ['Brick homes', 12, 52, 52, 53], 66: ['Sand homes', 12, 52, 52, 53], 101: ['Dacha', 10, 54, 46, 51], 102: ['Villa', 10, 54, 46, 51], 103: ['Luxury apts.', 10, 54, 46, 51], 104: ['Residential tower', 10, 54, 46, 51], 106: ['Gothic home', 10, 54, 46, 51], 79: ['Fishing dock', 11, 54, 48, 53], 93: ['Vineyard', 11, 54, 48, 53], 94: ['Winery', 11, 54, 48, 53], 95: ['Sparkling wine', 10, 54, 48, 53], 96: ['Distillery', 11, 54, 48, 53], 31: ['Sports Palace', 10, 54, 48, 53], 63: ['Police', 12, 52, 52, 53], 70: ['Football stadium', 10, 42, 42, 44], 88: ['Hospital', 11, 54, 48, 53], 89: ['Adv. campus', 11, 54, 48, 53], 85: ['EV charging', 11, 54, 48, 53], 71: ['Distribution ctr.', 10, 42, 42, 44], 87: ['Delivery hub', 11, 54, 48, 53], 24: ['Local windmill', 11, 52, 52, 53], 74: ['Nuclear power', 11, 52, 52, 53], 49: ['Grid turbine', 11, 52, 52, 53], 82: ['Solar farm', 11, 54, 48, 53], 83: ['Grid battery', 11, 54, 48, 53], 97: ['Gold mine', 11, 54, 48, 53], 98: ['Oil well', 11, 54, 48, 53], 67: ['Glass offices', 12, 52, 52, 53], 68: ['Bronze offices', 12, 52, 52, 53], 69: ['Art Deco', 12, 52, 52, 53], 72: ['Computer factory', 10, 42, 42, 44], 73: ['Car factory', 11, 52, 52, 53], 86: ['Data center', 11, 54, 48, 53], 99: ['Oil refinery', 11, 54, 48, 53], 100: ['Jewelry shop', 11, 54, 48, 53], 80: ['Wood farm', 11, 54, 48, 53], 81: ['Sawmill', 11, 54, 48, 53], 84: ['Waste power', 11, 54, 48, 53], 62: ['Church', 12, 52, 52, 53], 76: ['Airport', 10, 70, 50, 53], 77: ['Grand Prix circuit', 10, 70, 50, 53], 78: ['Amusement park', 10, 70, 50, 53], 90: ['Hotel', 11, 54, 48, 53], 91: ['Convention', 11, 54, 48, 53], 92: ['Museum', 11, 54, 48, 53], 105: ['Cinema', 10, 54, 46, 51], 107: ['City hall', 10, 54, 46, 51], 108: ['Parliament', 10, 54, 46, 51], 109: ['Courthouse', 10, 54, 46, 51], 110: ['Municipal bank', 10, 54, 46, 51]}
+const SPEED_LABELS := ["Pause", "Play", "Fast", "Max"]
+const SPEEDS := [0.0, 10.0, 26.0, 55.0]
+const DISTRICT_NAMES := ["Industrial", "Technology", "Farming", "Trade", "University", "Gentrification", "Heritage", "Residential"]
+const MODE_NAMES := ["Bus", "Rail", "Metro", "Elevated"]
+const AMBIENT := ['CE-02-A-City-Breathing.ogg', 'CE-01-First-Light.ogg', 'CE-03-Winter-Horizon.ogg', 'CE-04-River-Windows.ogg', 'CE-05-The-Last-Tram.ogg', 'CE-06-Gardens-Above-the-City.ogg']
+const CLASSIC := [
+	"01_pronobozo_lincity.ogg",
+	"02_Robert-van-Herk_City-Blues.ogg",
+	"03_Robert-van-Herk_Architectural-Contemplations.ogg",
+]
+const INVALID_TILE := Vector2i(-1, -1)
+const QUERY := 0
+const BULLDOZE := -1
+const FLOOD := -2
+const EVACUATE := -3
+const PAN := -4
+const MAYOR_ZONE := -5
+const DISTRICT_ZONE := -6
+
+var engine: Object
+var art := Art.new()
+var map := MapView.new()
+var reference:=preload("res://scripts/reference.gd").new()
+var weather_layer := WeatherView.new()
+var hud: Control
+var title: Control
+var continue_city: Button
+var modal: ColorRect
+var modal_body: VBoxContainer
+var overlay_theme := UI.theme()
+var hud_summary: Label
+var news: Label
+var tool_label: Label
+var speed_buttons: Array[Button] = []
+var minimap: TextureRect
+var inspector: VBoxContainer
+var inspector_panel: PanelContainer
+var selected := INVALID_TILE
+var build_panel: Panel
+
+var desktop_data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/desktop.json"))
+var overlay_index:=0
+var detail_index:=0
+
+var config := ConfigFile.new()
+var sound := AudioStreamPlayer.new()
+var rain := AudioStreamPlayer.new()
+var music := AudioStreamPlayer.new()
+var track := 0
+var playlist := AMBIENT
+var sound_on := true
+var music_on := true
+var music_volume := 65
+var effects_volume := 80
+var last_flash := -1
+var previous_weather := 0
+var audio_available := true
+
+var active := false
+var city_open := false
+var loading_city := false
+var startup_ms := 0
+var startup_audio: Dictionary = {}
+var park_start := INVALID_TILE
+var build_buttons := {}
+var stats: Dictionary
+var catalogue := {}
+var speed := 1
+var last_speed := 1
+var current_tool := QUERY
+var held_tile := INVALID_TILE
+var drag_tile := INVALID_TILE
+var tick_accumulator := 0.0
+var animation_accumulator := 0.0
+var autosave_elapsed := 0.0
+var refresh_accumulator := 0.0
+var orbit_held := false
+var pan_held := false
+var build_drag := false
+var zone_origin := INVALID_TILE
+var district_type := 1
+var district_name := ""
+var notice_until := 0
+var dialog_open := false
+
+
+func _ready() -> void:
+	startup_ms = Time.get_ticks_msec()
+	engine = ClassDB.instantiate("CityEvolutionEngine") if ClassDB.class_exists("CityEvolutionEngine") else null
+	var ui_layer := CanvasLayer.new()
+	ui_layer.layer = 2
+	add_child(ui_layer)
+	title = _full_root(ui_layer)
+	hud = _full_root(ui_layer)
+	hud.hide()
+	if engine == null or not art.initialize(engine):
+		var error := UI.label("City Evolution’s native simulation could not load. See README.md for platform and build instructions.")
+		error.position = Vector2(24, 24)
+		title.add_child(error)
+		set_process(false)
+		return
+	audio_available = DisplayServer.get_name() != "headless"
+	get_window().min_size = Vector2i(960, 640)
+	config.load("user://preferences.cfg")
+	sound_on = config.get_value("audio", "effects", true)
+	playlist = CLASSIC if config.get_value("audio","classic",false) else AMBIENT
+	music_on = config.get_value("audio", "music", true)
+	music_volume = config.get_value("audio", "music_volume", 65)
+	effects_volume = config.get_value("audio", "effects_volume", 80)
+	add_child(sound)
+	add_child(rain)
+	add_child(music)
+	rain.volume_db = -23.0 + _gain(effects_volume)
+	rain.finished.connect(func():
+		if audio_available and active and sound_on and previous_weather in [2, 3]:
+			rain.play())
+	music.volume_db = -10.0 + _gain(music_volume)
+	music.finished.connect(_play_music)
+	map.engine = engine
+	map.art = art
+	add_child(map)
+	map.hide()
+	var atmosphere := CanvasLayer.new()
+	atmosphere.layer = 1
+	add_child(atmosphere)
+	weather_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	reference.world=map
+	atmosphere.add_child(reference)
+	reference.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	atmosphere.add_child(weather_layer)
+	weather_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_title()
+	_build_hud()
+	_begin_background_loading.call_deferred()
+
+
+func _begin_background_loading() -> void:
+	# Allow the title to draw before requesting the rest of the art and audio.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	print("[startup] Title ready in %d ms" % (Time.get_ticks_msec() - startup_ms))
+	# Construction thumbnails are loaded on demand.
+	if not audio_available:
+		return
+	var rain_path := "res://assets/sounds/RainAmbience.wav"
+	if ResourceLoader.load_threaded_request(rain_path, "AudioStream") == OK:
+		startup_audio[rain_path] = rain
+	if music_on:
+		var music_path: String = "res://assets/music/default/" + playlist[track]
+		if ResourceLoader.load_threaded_request(music_path, "AudioStream") == OK:
+			startup_audio[music_path] = music
+
+
+func _finish_background_audio() -> void:
+	for key: String in startup_audio.keys():
+		var status := ResourceLoader.load_threaded_get_status(key)
+		if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			continue
+		var player: AudioStreamPlayer = startup_audio[key]
+		startup_audio.erase(key)
+		if status == ResourceLoader.THREAD_LOAD_LOADED:
+			var stream := ResourceLoader.load_threaded_get(key) as AudioStream
+			if player == music and music_on and not music.playing and key.ends_with(playlist[track]):
+				music.stream = stream
+				track = (track + 1) % playlist.size()
+				music.play()
+			elif player == rain:
+				rain.stream = stream
+				if active and sound_on and previous_weather in [2, 3]:
+					rain.play()
+
+
+func _full_root(parent: Node) -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = overlay_theme
+	parent.add_child(root)
+	return root
+
+
+func _build_title() -> void:
+	var background := TextureRect.new()
+	background.texture = art.texture("images/evolution/city-menu.png")
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	title.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var menu:=_block(title,Rect2(24,-238,360,476),Control.PRESET_CENTER_LEFT)
+	menu.add_theme_stylebox_override("panel",UI.box(Color("#132c2bdf"),Color.TRANSPARENT,0,0))
+	_text(menu,Rect2(0,0,360,58),"CITY EVOLUTION",30)
+	_text(menu,Rect2(0,58,360,32),"Build a city. Shape its future.",16)
+	var names:=["Continue city","New world","Load city","Save city","Settings","About / Credits","Exit"]
+	var actions:=[_continue,_open_new_city,_desktop.bind("loadgame"),_desktop.bind("savegame"),_open_options,_about,get_tree().quit]
+	for i in names.size():
+		var b:=_key(menu,Rect2(20,93+48*i,320,42),names[i],actions[i],"main")
+		b.focus_mode=Control.FOCUS_ALL
+		b.pressed.connect(_title_log.bind(names[i]))
+		b.add_theme_font_size_override("font_size",19)
+		if i==0:
+			continue_city=b
+			b.disabled=false
+		if i==3:
+			title_save=b
+			b.disabled=true
+			b.modulate=Color(1,1,1,0.43)
+			b.tooltip_text="Start or load a city first"
+	_text(menu,Rect2(0,442,360,34),"Preview 38 Hotfix 3   ·   3D Alpha 4",15)
+
+func _title_log(which:String):
+	print("[menu] ",which," at window size ",get_window().size)
+
+var title_save:Button
+func _continue():
+	if city_open:
+		_close_modal()
+		title.hide()
+		hud.show()
+		map.show()
+		weather_layer.show()
+		active=true
+		previous_weather=0
+		_apply_sky()
+	else:
+		var path:=_resume_save()
+		if not path.is_empty(): _load_city(path)
+		else: _start_city("Creating city…","Could not create city",engine.new_city.bind(0,SIZES[config.get_value("world","size_index",1)],true,false,randi(),0))
+
+func _desktop(which:String):
+	_close_modal()
+	modal=ColorRect.new()
+	modal.theme=overlay_theme
+	modal.color=Color("#172831")
+	(hud if active else title).add_child(modal)
+	modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var screen=preload("res://scripts/desktop.gd").new()
+	modal.add_child(screen)
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen.setup(self,which)
+
+func _about():
+	_desktop("credits")
+
+var cash: Label
+var map_info: Label
+var map_report: Label
+var showing_height := false
+var category_buttons := {}
+var drawer := ""
+var tabs := []
+var page := 0
+
+func _place(parent:Control, child:Control, rect:Rect2, anchor:=Control.PRESET_TOP_LEFT):
+	parent.add_child(child)
+	child.set_anchors_preset(anchor)
+	child.offset_left=rect.position.x
+	child.offset_top=rect.position.y
+	child.offset_right=rect.end.x
+	child.offset_bottom=rect.end.y
+
+func _block(parent:Control,rect:Rect2,anchor:=Control.PRESET_TOP_LEFT) -> Panel:
+	var p:=Panel.new()
+	p.add_theme_stylebox_override("panel",UI.box(Color("#102333ee"),Color("#55716f"),1,0))
+	_place(parent,p,rect,anchor)
+	return p
+
+func _text(parent:Control,rect:Rect2,value:String,pt:=14) -> Label:
+	var l:=UI.label(value,pt)
+	l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	l.clip_text=true
+	_place(parent,l,rect)
+	return l
+
+func _skin(b:Button,kind:String):
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		var suffix:String={"normal":"normal","hover":"hover","pressed":"clicked","hover_pressed":"clicked"}[state]
+		if suffix=="clicked" and kind in ["speed","plate"]: suffix="checked"
+		var path:="images/evolution/"+kind+"-"+suffix+".png"
+		if kind=="plate": path="images/readable/plate-72-"+suffix+".png"
+		var mid:="" if suffix=="normal" else "-"+suffix
+		if kind=="tab": path="images/gui/buttons/tabbed/tabbed"+mid+"-50.png"
+		if kind in ["20","40"]: path="images/gui/buttons/round/button-round"+mid+"-"+kind+".png"
+		var style:=StyleBoxTexture.new()
+		style.texture=art.texture(path)
+		style.set_content_margin_all(0)
+		b.add_theme_stylebox_override(state,style)
+	b.add_theme_color_override("font_pressed_color",Color.WHITE)
+	b.add_theme_stylebox_override("disabled",b.get_theme_stylebox("normal"))
+
+func _key(parent:Control,rect:Rect2,caption:String,action:Callable,kind:="wide",icon_path:="",id:=999) -> Button:
+	var b:=UI.button(caption if icon_path.is_empty() else "",action)
+	_skin(b,kind)
+	_place(parent,b,rect)
+	if not icon_path.is_empty():
+		b.tooltip_text=caption
+		var image:=TextureRect.new()
+		image.texture=art.texture(icon_path)
+		image.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		var slot:=Rect2(Vector2.ZERO,rect.size)
+		if CAPTIONS.has(id):
+			var c:Array=CAPTIONS[id]
+			slot=Rect2((88-c[2])*0.5,(c[4]-c[3])*0.5,c[2],c[3])
+			_text(b,Rect2(1,c[4],86,76-c[4]),c[0],c[1])
+		_place(b,image,slot)
+	return b
+
+func _build_hud() -> void:
+	var i:=0
+	for cat:String in TOOLS:
+		var b:=_key(hud,Rect2(1+56*(i%2),1+45*floori(i/2.0),54,43),cat,_open_build_group.bind(cat),"plate",CATEGORIES[cat])
+		b.toggle_mode=true
+		category_buttons[cat]=b
+		i+=1
+	build_panel=_block(hud,Rect2(112,0,320,466))
+	build_panel.add_theme_stylebox_override("panel",UI.box(Color("#132c2bf2"),UI.BORDER,1,0))
+	build_panel.hide()
+	build_panel.visibility_changed.connect(_highlight)
+	var right:=Control.new()
+	right.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_place(hud,right,Rect2(-200,4,200,80),Control.PRESET_TOP_RIGHT)
+	_key(right,Rect2(0,0,200,36),"Mayor",_open_mayor)
+	_key(right,Rect2(0,44,200,36),"Transport report",_open_transit)
+	var speeds:=_block(hud,Rect2(0,-196,200,156),Control.PRESET_BOTTOM_LEFT)
+	_text(speeds,Rect2(0,1,200,29),"GAME SPEED",15)
+	for j in 4:
+		var path:String="images/evolution/Speed"+["Pause","Normal","Fast","Fastest"][j]+"Button.png"
+		var b:=_key(speeds,Rect2(6+48*j,33,44,36),SPEED_LABELS[j],_set_speed.bind(j),"speed",path)
+		b.toggle_mode=true
+		speed_buttons.append(b)
+	_key(speeds,Rect2(4,76,192,34),"City Hall",_open_mayor)
+	_key(speeds,Rect2(4,116,192,34),"Menu / Save city",_back_to_title)
+	var side:=_block(hud,Rect2(-264,-440,264,400),Control.PRESET_BOTTOM_RIGHT)
+	for j in 4:
+		var b:=_key(side,Rect2(j*66,0,66,32),["Map","Stats","$","Eco"][j],_turn.bind(j),"tab")
+		b.toggle_mode=true
+		tabs.append(b)
+	minimap=TextureRect.new()
+	minimap.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	minimap.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	minimap.mouse_default_cursor_shape=Control.CURSOR_CROSS
+	minimap.gui_input.connect(_minimap_input)
+	_place(side,minimap,Rect2(0,52,264,264))
+	map_info=_text(side,Rect2(0,316,264,20),"",13)
+	map_report=_text(side,Rect2(6,38,252,272),"",15)
+	map_report.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_turn(0)
+	var icons:=["zoom/zoomout","zoom/zoomin","info/info","info/terrainheight","info/hidehigh","info/statistics","info/mapoverlay","scrollbar/arrow_up","scrollbar/arrow_down"]
+	var tips:=["Zoom out","Zoom in","Help","Show terrain height under cursor","Hide buildings","City statistics","District boundaries","Previous page","Next page"]
+	var actions:=[map.zoom_by.bind(0.83,false),map.zoom_by.bind(1.2,false),_open_help,_height,_hide_high,_turn.bind(1),_district_overlay,_cycle.bind(-1),_cycle.bind(1)]
+	for j in 9:
+		var width:=32 if j<7 else 20
+		_key(side,Rect2(mini(j,7)*32+maxi(0,j-7)*20,364,width,32),tips[j],actions[j],"40" if j<7 else "20","images/gui/"+icons[j]+".png")
+	for j in 10:
+		var def:Array=desktop_data.modes[j]
+		_key(side,Rect2(3+26*j,338,21,21),def[1],_map_mode.bind(j),"20",def[0])
+	inspector_panel = _panel(side, Control.PRESET_TOP_LEFT, Vector2(0,32), Vector2(264,336))
+	inspector_panel.add_theme_stylebox_override("panel",UI.box(Color("#24343c"),UI.BORDER,1,0,5,4))
+	var report_scroll := ScrollContainer.new()
+	report_scroll.custom_minimum_size = Vector2(216, 218)
+	report_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inspector_panel.add_child(report_scroll)
+	inspector = UI.column(report_scroll, 0)
+	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspector_panel.hide()
+	var bottom:=_panel(hud,Control.PRESET_BOTTOM_WIDE,Vector2(0,-40),Vector2.ZERO)
+	bottom.add_theme_stylebox_override("panel",UI.box(Color("#102333f5"),UI.BORDER,1,0,12,2))
+	var row:=UI.row(bottom,12)
+	hud_summary=UI.label("",15)
+	tool_label=UI.label("Inspect",14,UI.ACCENT)
+	news=UI.label("",14,UI.MUTED)
+	news.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	news.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	cash=UI.label("",16,UI.ACCENT)
+	for l in [hud_summary,tool_label,news,cash]: row.add_child(l)
+	_set_speed(1)
+
+func _height():
+	showing_height=not showing_height
+	_report()
+
+func _hide_high():
+	map.hide_buildings=not map.hide_buildings
+	map.mark_dirty()
+
+func _district_overlay():
+	map.show_districts=not map.show_districts
+	map.districts=engine.districts()
+	map.mark_dirty()
+
+func _map_mode(index:int):
+	overlay_index=index
+	_turn(0)
+	_refresh_hud(true)
+
+func _cycle(step:int):
+	if page==4:
+		detail_index=posmod(detail_index+step,3)
+		_refresh_inspector()
+		return
+	_turn(posmod(page+step,4))
+
+func _turn(index:int):
+	page=index
+	for j in tabs.size(): tabs[j].set_pressed_no_signal(j==page)
+	minimap.visible=page==0
+	map_report.visible=page in [1,2,3]
+	map_info.visible=page==0
+	if is_instance_valid(inspector_panel): inspector_panel.visible=page==4
+	_report()
+
+func _report():
+	if stats.is_empty(): return
+	map_info.text="%d × %d   ·   %s residents   ·   %s"%[stats.size,stats.size,_comma(engine.resident_count()),WEATHER[clampi(stats.weather,0,4)]]
+	if showing_height and map.hover.x>=0:
+		map_info.text="Tile %d, %d   ·   Height %s"%[map.hover.x,map.hover.y,engine.inspect_tile(map.hover).get("altitude","—")]
+	match page:
+		1: map_report.text="CITY STATISTICS\n\nBuildings   %s\n\nApproval   %d%%\n\nEducation   %s\n\nCrime   %s\n\nSick   %s"%[stats.buildings,stats.approval,stats.education,stats.crime,stats.sick]
+		2: map_report.text="CITY FINANCES\n\nTreasury   $%s\n\nIncome tax   %s%%\n\nMayor’s budget   $%s\n\nMayor’s spending   $%s"%[_comma(stats.money),stats.tax,_comma(stats.mayor_budget),_comma(stats.mayor_spent)]
+		3: map_report.text="ECONOMY\n\n"+str(stats.mayor_report)
+
+func _panel(parent: Control, preset: Control.LayoutPreset, a: Vector2, b: Vector2) -> PanelContainer:
+	var panel := PanelContainer.new()
+	parent.add_child(panel)
+	panel.set_anchors_preset(preset, false)
+	panel.offset_left = a.x
+	panel.offset_top = a.y
+	panel.offset_right = b.x
+	panel.offset_bottom = b.y
+	return panel
+
+
+func _open_modal(heading: String, width := 440, dismissible := true) -> VBoxContainer:
+	_close_modal()
+	modal = ColorRect.new()
+	modal.color = Color(0.02, 0.05, 0.04, 0.70)
+	modal.theme = overlay_theme
+	var parent := hud if active else title
+	parent.add_child(modal)
+	modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var scroll:=ScrollContainer.new()
+	modal.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	scroll.add_child(center)
+	center.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var window := PanelContainer.new()
+	window.add_theme_stylebox_override("panel", UI.box(Color("#24343c"), UI.BORDER, 1, 0, 20, 18))
+	center.add_child(window)
+	modal_body = UI.column(window, 12)
+	modal_body.custom_minimum_size.x = width
+	var header := UI.row(modal_body)
+	var label := UI.label(heading, 27, UI.ACCENT)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(label)
+	if dismissible:
+		header.add_child(UI.button("Close", _close_modal))
+	modal_body.add_child(HSeparator.new())
+	return modal_body
+
+
+func _close_modal() -> void:
+	if is_instance_valid(modal):
+		modal.hide()
+		modal.queue_free()
+	modal = null
+	modal_body = null
+
+
+func _clear(container: Control) -> void:
+	for child in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+
+
+class Choice extends HBoxContainer:
+	signal item_selected(index:int)
+	var selected:int
+	var choices:Array
+	var value:=Label.new()
+	func choose(step:int):
+		selected=posmod(selected+step,choices.size())
+		value.text=str(choices[selected])
+		if step: item_selected.emit(selected)
+
+func _options(container: Control, caption: String, items: Array, picked: int) -> Choice:
+	var row := UI.row(container)
+	var label := UI.label(caption)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	var select:=Choice.new()
+	select.choices=items
+	select.selected=clampi(picked,0,items.size()-1)
+	select.add_child(UI.button(" ‹ ",select.choose.bind(-1)))
+	select.value.custom_minimum_size.x=162
+	select.value.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	select.value.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	select.add_child(select.value)
+	select.add_child(UI.button(" › ",select.choose.bind(1)))
+	select.choose(0)
+	row.add_child(select)
+	return select
+
+func _check(container: Control, caption: String, checked: bool, callback: Callable = Callable()) -> CheckButton:
+	var result := CheckButton.new()
+	result.text = caption
+	result.button_pressed = checked
+	if callback.is_valid():
+		result.toggled.connect(callback)
+	container.add_child(result)
+	return result
+
+
+func _wrapped(container: Control, text: String, width: int, color := UI.MUTED) -> Label:
+	var label := UI.label(text, 15, color)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size.x = width
+	container.add_child(label)
+	return label
+
+
+func _open_new_city():
+	_desktop("newgame")
+
+func _open_scenario(name: String) -> void:
+	var data := FileAccess.get_file_as_bytes("res://assets/opening/%s.scn.gz" % name)
+	if data.is_empty():
+		_show_error("Could not open scenario", "The scenario file is missing.")
+		return
+	var path := "user://scenario-import.scn.gz"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		_show_error("Could not open scenario", "The save folder is unavailable.")
+		return
+	file.store_buffer(data)
+	file.close()
+	await _load_city(path)
+	DirAccess.remove_absolute(path)
+
+
+func _file_picker(saving: bool) -> void:
+	var dialog := FileDialog.new()
+	dialog_open = true
+	dialog.title = "Save city" if saving else "Open City Evolution save"
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if saving else FileDialog.FILE_MODE_OPEN_FILE
+	dialog.filters = PackedStringArray(["*.scn.gz,*.sav,*.scn,*.gz ; City Evolution saves"])
+	dialog.current_dir = ProjectSettings.globalize_path("user://")
+	if saving:
+		dialog.current_file = "City.scn.gz"
+	add_child(dialog)
+	dialog.canceled.connect(func():
+		dialog_open = false
+		dialog.queue_free())
+	dialog.close_requested.connect(func():
+		dialog_open = false
+		dialog.queue_free())
+	dialog.file_selected.connect(func(path: String):
+		dialog_open = false
+		dialog.queue_free()
+		if saving:
+			if not path.to_lower().ends_with(".gz"):
+				path += ".scn.gz"
+			_save_city(path)
+		else:
+			_load_city(path))
+	dialog.popup_centered_clamped(Vector2i(860, 560), 0.95)
+
+
+func _load_city(path: String) -> void:
+	await _start_city("Opening city…", "Could not open city", engine.load_city.bind(ProjectSettings.globalize_path(path)), "City loaded")
+
+
+func _resume_city() -> void:
+	await _start_city("Opening city…", "Could not open city", func(): return "")
+
+
+func _start_city(heading: String, failure: String, operation: Callable, message := "") -> void:
+	if loading_city:
+		return
+	loading_city = true
+	var started := Time.get_ticks_msec()
+	var content := _open_modal(heading, 440, false)
+	var status := _wrapped(content, "Preparing the simulation", 400)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var error: String = operation.call()
+	if not error.is_empty():
+		loading_city = false
+		_show_error(failure, error)
+		return
+	print("[startup] Simulation ready in %d ms" % (Time.get_ticks_msec() - started))
+	_prepare_city_view()
+	status.text = "Preparing visible terrain and buildings"
+	var paths: Array[String] = map.first_view_sprites()
+	art.prioritize(paths)
+	while not art.is_ready(paths):
+		await get_tree().process_frame
+	_enter_city()
+	loading_city = false
+	print("[startup] City view ready in %d ms" % (Time.get_ticks_msec() - started))
+	if not message.is_empty():
+		_notice(message)
+
+
+func _save_city(path: String) -> bool:
+	if not city_open:
+		return false
+	engine.set_focus(map.center_tile())
+	var error: String = engine.save_city(ProjectSettings.globalize_path(path))
+	if error.is_empty():
+		_notice("Saved " + path.get_file())
+		return true
+	else:
+		_show_error("Could not save city", error)
+		return false
+
+
+func _show_error(title_text: String, message: String) -> void:
+	var content := _open_modal(title_text)
+	_wrapped(content, message, 420)
+
+
+func _prepare_city_view() -> void:
+	reference.hide()
+	stats = engine.snapshot()
+	_refresh_catalogue(false)
+	map.map_size = stats.size
+	_turn(0)
+	map.center_world()
+	map.center_on(stats.focus)
+	map.mark_dirty()
+	map.layer = 0
+	map.hide_buildings = false
+	map.show_districts = false
+	map.survey_group = 0
+	map.districts = engine.districts()
+	map.darkness = float(stats.darkness) / 1000.0
+
+
+func _enter_city() -> void:
+	_close_modal()
+	map.show()
+	map.update_view()
+	active = true
+	city_open = true
+	hud.show()
+	title.hide()
+	weather_layer.show()
+	_turn(0)
+	overlay_index=0
+	selected = INVALID_TILE
+	zone_origin = INVALID_TILE
+	map.zone_start = INVALID_TILE
+	park_start = INVALID_TILE
+	map.hover = INVALID_TILE
+	build_drag = false
+	pan_held = false
+	last_flash = -1
+	rain.stop()
+	previous_weather = 0
+	tick_accumulator = 0.0
+	autosave_elapsed = 0.0
+	_set_tool(QUERY)
+	_set_speed(1)
+	_apply_sky()
+	_refresh_hud(true)
+
+
+func _back_to_title() -> void:
+	if reference.visible: reference.toggle()
+	_close_modal()
+	active = false
+	map.hide()
+	hud.hide()
+	weather_layer.hide()
+	rain.stop()
+	continue_city.disabled=false
+	title_save.disabled=false
+	title_save.modulate=Color.WHITE
+	title_save.tooltip_text=""
+	engine.set_focus(map.center_tile())
+	title.show()
+
+
+func _open_pause_menu() -> void:
+	var content := _open_modal("City menu")
+	content.add_child(UI.button("Resume", _close_modal))
+	content.add_child(UI.button("Budget", _open_budget))
+	content.add_child(UI.button("The City Times",_city_times))
+	content.add_child(UI.button("Weather", _open_weather))
+	content.add_child(UI.button("Controls", _open_controls))
+	content.add_child(UI.button("Pan", func(): _close_modal(); _set_tool(PAN)))
+	content.add_child(UI.button("Save city…", func(): _file_picker(true)))
+	content.add_child(UI.button("Load city", func(): _file_picker(false)))
+	content.add_child(UI.button("Settings", _open_options))
+	content.add_child(UI.button("Help", _open_help))
+	content.add_child(UI.button("Return to title", _confirm_title))
+
+
+func _confirm_title() -> void:
+	var content := _open_modal("Return to title")
+	_wrapped(content, "Save your city before returning to keep your progress.", 420)
+	content.add_child(UI.button("Save city…", func(): _file_picker(true)))
+	content.add_child(UI.button("Return to title", _back_to_title))
+
+
+func _open_options():
+	_desktop("options")
+
+func _save_preferences() -> void:
+	config.set_value("audio","classic",playlist==CLASSIC)
+	config.set_value("audio", "effects", sound_on)
+	config.set_value("audio", "music", music_on)
+	config.set_value("audio", "music_volume", music_volume)
+	config.set_value("audio", "effects_volume", effects_volume)
+	config.save("user://preferences.cfg")
+
+
+func _open_controls() -> void:
+	var content := _open_modal("Controls")
+	for line in [
+		"Left click  ·  Use selected tool",
+		"Right click  ·  Inspect a tile",
+		"WASD, arrows or Shift + middle drag  ·  Pan",
+		"Middle drag  ·  Orbit and tilt    Q / E  ·  Rotate",
+		"F  ·  Free flight    Q / E  ·  Down / up    Shift  ·  Faster",
+		"O  ·  Change projection    Home  ·  Recenter",
+		"V  ·  Compare original sprites and 3D",
+		"Mouse wheel  ·  Zoom toward pointer",
+		"Space  ·  Pause or resume the simulation",
+		"F1  ·  Help browser",
+		"F5 / F9  ·  Quick save or quick load",
+		"Esc  ·  Close panel or open city menu",
+		"H  ·  Hide or show large buildings",
+	]:
+		content.add_child(UI.label(line))
+
+
+func _resume_save() -> String:
+	var recent := ""
+	var candidates:=[QUICK_SAVE,AUTO_SAVE]
+	for i in 6: candidates.append("user://Slot %d.scn.gz"%(i+1))
+	for candidate: String in candidates:
+		if FileAccess.file_exists(candidate):
+			if recent.is_empty() or FileAccess.get_modified_time(candidate) > FileAccess.get_modified_time(recent):
+				recent = candidate
+	return recent
+
+
+func _open_help(topic := "help") -> void:
+	var content := _open_modal("City Evolution help", 580)
+	var browser := Help.new()
+	content.add_child(browser)
+	browser.show_topic(topic)
+
+
+func _refresh_catalogue(announce: bool) -> void:
+	var unlocked := PackedStringArray()
+	for row: Dictionary in engine.catalogue():
+		var id: int = row.id
+		if announce and row.unlocked and catalogue.has(id) and not catalogue[id].unlocked:
+			unlocked.append(row.name)
+		catalogue[id] = row
+		if build_panel.visible and build_buttons.has(id):
+			_build_button_status(build_buttons[id], row)
+	if not unlocked.is_empty():
+		_notice("Now available · " + ", ".join(unlocked))
+
+
+func _build_button_status(button: Button, item: Dictionary) -> void:
+	button.tooltip_text = "%s · %d × %d · $%s" % [item.name,item.size,item.size,_comma(item.cost)]
+	if not item.unlocked and not str(item.reason).is_empty():
+		button.tooltip_text += "\n" + item.reason
+	if item.id==19: button.tooltip_text+="\nShift + click for Park (Pond)"
+	button.modulate.a = 1.0 if item.unlocked else 0.65
+
+
+func _highlight():
+	for cat in category_buttons:
+		category_buttons[cat].set_pressed_no_signal(cat==drawer if build_panel.visible else current_tool in TOOLS[cat])
+
+func _open_build_group(category: String) -> void:
+	if build_panel.visible and drawer==category:
+		build_panel.hide()
+		return
+	drawer=category
+	_clear(build_panel)
+	build_buttons.clear()
+	var ids:Array=TOOLS[category]
+	build_panel.size.y=66+80*ceili(ids.size()/3.0)
+	_text(build_panel,Rect2(12,0,255,36),category.to_upper(),18).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	_text(build_panel,Rect2(12,36,296,24),"Choose a building or route",13).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	_key(build_panel,Rect2(278,4,34,30),"×",build_panel.hide)
+	for i in ids.size():
+		var id:int=ids[i]
+		var rect:=Rect2(17+99*(i%3),62+80*floori(i/3.0),88,76)
+		var tip:String={0:"Inspect",-1:"Bulldoze",-2:"Water",-3:"Evacuate"}.get(id,"")
+		var b:=_key(build_panel,rect,tip,_pick_build_tool.bind(id) if id>0 else _set_tool.bind(id),"plate",ICONS[id],id)
+		b.toggle_mode=true
+		b.set_pressed_no_signal(id==current_tool)
+		if catalogue.has(id): _build_button_status(b,catalogue[id])
+		b.gui_input.connect(_icon_input.bind(id))
+		build_buttons[id]=b
+	build_panel.show()
+	_highlight()
+
+func _pick_build_tool(id: int) -> void:
+	if id==19 and Input.is_key_pressed(KEY_SHIFT): id=50
+	_set_tool(id)
+	var info: Dictionary = engine.survey_info(id)
+	if info.is_empty() or info.done or not info.qualified:
+		return
+	var content := _open_modal("%s deposit survey" % SURVEY_GROUPS[id])
+	_wrapped(content, "Survey the map for $%s to highlight deposits while this tool is selected." % _comma(info.cost), 420)
+	if not info.funded:
+		_wrapped(content, "The city needs more cash to purchase this survey.", 420)
+	var survey := UI.button("Buy survey", func():
+		var error: String = engine.buy_survey(id)
+		_close_modal()
+		map.overlay_hash=-1
+		map.mark_dirty()
+		_notice("Survey complete · Deposits highlighted" if error.is_empty() else error))
+	survey.disabled = not info.funded
+	content.add_child(survey)
+
+
+func _set_tool(id: int) -> void:
+	current_tool = id
+	_highlight()
+	map.inspecting = id == QUERY
+	park_start = INVALID_TILE
+	map.survey_group = id if SURVEY_GROUPS.has(id) else 0
+	map.mark_dirty()
+	build_panel.hide()
+	zone_origin = INVALID_TILE
+	map.zone_start = INVALID_TILE
+	map.footprint = int(catalogue[id].size) if catalogue.has(id) else 1
+	if id == 60 or id == 61:
+		map.layer = 2 if id == 60 else 3
+		map.mark_dirty()
+	elif id > 0 and map.layer > 1:
+		map.layer = 0
+		map.mark_dirty()
+	var labels := {QUERY: "Query Tool", BULLDOZE: "Bulldoze", FLOOD: "Water", EVACUATE: "Evacuate", PAN: "Pan", MAYOR_ZONE: "Mayor’s work area", DISTRICT_ZONE: "Draw district"}
+	tool_label.text = catalogue[id].name if catalogue.has(id) else labels.get(id, "")
+
+
+func _set_speed(id: int) -> void:
+	speed = id
+	if speed > 0:
+		last_speed = speed
+	tick_accumulator = 0.0
+	for i in speed_buttons.size():
+		speed_buttons[i].set_pressed_no_signal(i == speed)
+
+
+func _process(delta: float) -> void:
+	art.pump()
+	_finish_background_audio()
+	if loading_city or not active:
+		return
+	weather_layer.holiday_tick(delta)
+	if not dialog_open and not is_instance_valid(modal):
+		var direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+		direction += Vector2(int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
+			int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W)))
+		var vertical := float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
+		if direction != Vector2.ZERO or vertical != 0:
+			map.move_camera(direction,vertical,delta)
+		var over_ui := get_viewport().gui_get_hovered_control()
+		var candidate := map.tile_under_pointer() if over_ui == null and not pan_held and current_tool != PAN else INVALID_TILE
+		if current_tool==QUERY and candidate!=map.hover:
+			var hit:Dictionary=engine.inspect_tile(candidate) if candidate.x>=0 else {}
+			candidate=hit.get("anchor",candidate)
+			map.footprint=maxi(1,hit.get("size",1))
+		if candidate != map.hover:
+			map.hover = candidate
+			if showing_height: _report()
+			if current_tool == PARK:
+				var start := candidate if park_start == INVALID_TILE else park_start
+				map.can_place = engine.park_check(start, candidate).is_empty()
+			else:
+				map.can_place = current_tool <= 0 or engine.build_check(current_tool, candidate).is_empty()
+	else:
+		map.hover = INVALID_TILE
+
+	animation_accumulator += delta
+	if not dialog_open and not is_instance_valid(modal):
+		tick_accumulator += delta * SPEEDS[speed]
+		if speed > 0 and not stats.ended:
+			autosave_elapsed += delta
+			if autosave_elapsed >= AUTO_SAVE_SECONDS:
+				autosave_elapsed = 0.0
+				_save_city(AUTO_SAVE)
+	if animation_accumulator >= 1.0 / 30.0:
+		var days := mini(floori(tick_accumulator), 8)
+		tick_accumulator -= days
+		var error: String = engine.advance(days, roundi(animation_accumulator * 1000.0))
+		animation_accumulator = 0.0
+		if not error.is_empty():
+			_set_speed(0)
+			_notice(error)
+		stats = engine.snapshot()
+		_apply_sky()
+		map.mark_dirty()
+		if map.show_districts and days > 0:
+			map.districts = engine.districts()
+		if days > 0:
+			_refresh_catalogue(true)
+			if park_start != INVALID_TILE and map.hover != INVALID_TILE:
+				map.can_place = engine.park_check(park_start, map.hover).is_empty()
+			var messages: PackedStringArray = engine.take_messages()
+			if not messages.is_empty():
+				_notice(messages[-1])
+		map.update_view()
+	refresh_accumulator += delta
+	if refresh_accumulator >= 0.65:
+		refresh_accumulator = 0.0
+		_refresh_hud(true)
+
+
+func _apply_sky() -> void:
+	map.darkness = float(stats.darkness) / 1000.0
+	map.snow = clampf(stats.snow / 12000.0, 0, 1)
+	map.visual_time = stats.time
+	map.weather = stats.weather
+	map.festive=stats.get("holiday",false)
+	weather_layer.weather = stats.weather
+	weather_layer.visual_time = stats.time
+	weather_layer.lightning = stats.flash >= 0
+	weather_layer.queue_redraw()
+	if stats.weather != previous_weather:
+		previous_weather = stats.weather
+		if audio_available and sound_on and previous_weather in [2, 3]:
+			rain.play()
+		else:
+			rain.stop()
+	if stats.flash >= 0 and stats.flash != last_flash:
+		last_flash = stats.flash
+		_effect("Thunder.wav", -13.0)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if loading_city or dialog_open:
+		return
+	if not active:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and is_instance_valid(modal):
+			_close_modal()
+			get_viewport().set_input_as_handled()
+		return
+	if map.fly and event is InputEventMouseMotion:
+		map.orbit(event.relative)
+		return
+	if map.fly and event is InputEventMouseButton:
+		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			map.zoom_by(1.18 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 0.82,false)
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if map.fly and event.keycode in [KEY_F,KEY_ESCAPE]:
+			map.toggle_fly()
+			return
+		if event.keycode == KEY_ESCAPE:
+			if is_instance_valid(modal):
+				_close_modal()
+			elif build_panel.visible:
+				build_panel.hide()
+			elif current_tool in [MAYOR_ZONE, DISTRICT_ZONE, PARK]:
+				_set_tool(QUERY)
+			else:
+				_open_pause_menu()
+			get_viewport().set_input_as_handled()
+			return
+		if is_instance_valid(modal):
+			return
+		match event.keycode:
+			KEY_F:
+				if not pan_held and not orbit_held and not build_drag and park_start==INVALID_TILE:
+					map.toggle_fly()
+					_notice("Fly   ·   Mouse to look   ·   WASD to move   ·   Q/E down/up   ·   F to return")
+			KEY_V:
+				reference.toggle()
+				_notice("Original sprite comparison · V to return to 3D" if reference.visible else "3D camera")
+			KEY_O: map.projection()
+			KEY_HOME: map.center_world()
+			KEY_F1:
+				if map.fly: map.toggle_fly()
+				_open_help()
+			KEY_SPACE: _set_speed(last_speed if speed == 0 else 0)
+			KEY_F5: _save_city(QUICK_SAVE)
+			KEY_F9:
+				if map.fly: map.toggle_fly()
+				if FileAccess.file_exists(QUICK_SAVE):
+					_load_city(QUICK_SAVE)
+				else:
+					_notice("No quick save yet")
+			KEY_H:
+				map.hide_buildings = not map.hide_buildings
+				map.mark_dirty()
+			_: return
+		get_viewport().set_input_as_handled()
+	if is_instance_valid(modal):
+		return
+	if event is InputEventMouseButton and event.pressed:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP: map.zoom_by(1.15, true)
+			MOUSE_BUTTON_WHEEL_DOWN: map.zoom_by(1.0 / 1.15, true)
+			MOUSE_BUTTON_MIDDLE:
+				orbit_held = not event.shift_pressed
+				pan_held = event.shift_pressed
+			MOUSE_BUTTON_LEFT:
+				build_drag = current_tool in [7, 9, 11, 60, 61, BULLDOZE, FLOOD]
+				drag_tile = map.tile_under_pointer()
+				if current_tool == PAN:
+					pan_held = true
+				elif current_tool == PARK:
+					park_start = drag_tile
+					map.zone_start = drag_tile
+				else:
+					_use_tool(drag_tile, current_tool)
+			MOUSE_BUTTON_RIGHT: _select(map.tile_under_pointer())
+			_: return
+		get_viewport().set_input_as_handled()
+	if event is InputEventMouseMotion:
+		if orbit_held:
+			map.orbit(event.relative)
+		elif pan_held:
+			map.pan(event.relative)
+		elif build_drag:
+			var tile := map.tile_under_pointer()
+			if tile != drag_tile:
+				_drag_build(drag_tile, tile)
+				drag_tile = tile
+	if event is InputEventMagnifyGesture:
+		map.zoom_by(event.factor, true)
+
+
+func _input(event: InputEvent) -> void:
+	# Finalize map drags even when a pointer is released over the HUD.
+	if event is InputEventMouseButton and not event.pressed:
+		if event.button_index == MOUSE_BUTTON_MIDDLE or (event.button_index == MOUSE_BUTTON_LEFT and current_tool == PAN):
+			pan_held = false
+			orbit_held = false
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if park_start != INVALID_TILE:
+				var end: Vector2i = map.tile_under_pointer()
+				# Releasing over HUD cancels the preview.
+				if get_viewport().gui_get_hovered_control() == null and not is_instance_valid(modal):
+					_place_park(park_start, end)
+				park_start = INVALID_TILE
+				map.zone_start = INVALID_TILE
+			build_drag = false
+			drag_tile = INVALID_TILE
+
+
+func _place_park(start: Vector2i, end: Vector2i) -> void:
+	var error: String = engine.build_park(start, end)
+	if not error.is_empty():
+		_notice(error)
+		return
+	var dimensions := (end - start).abs() + Vector2i.ONE
+	map.mark_dirty()
+	_notice("Built a %d × %d City Park" % [dimensions.x, dimensions.y])
+	_effect("Build1.wav", -11.0)
+
+
+func _drag_build(a: Vector2i, b: Vector2i) -> void:
+	var p := a
+	var guard := 0
+	while p != b and guard < 48:
+		if p.x != b.x:
+			p.x += signi(b.x - p.x)
+		elif p.y != b.y:
+			p.y += signi(b.y - p.y)
+		_use_tool(p, current_tool, true)
+		guard += 1
+
+
+func _use_tool(tile: Vector2i, id: int, quiet := false) -> void:
+	if tile.x < 1 or tile.y < 1 or tile.x >= map.map_size - 1 or tile.y >= map.map_size - 1:
+		return
+	if id == QUERY:
+		_select(tile)
+		return
+	if id in [MAYOR_ZONE, DISTRICT_ZONE]:
+		if zone_origin == INVALID_TILE:
+			zone_origin = tile
+			map.zone_start = tile
+			_notice("Select the opposite corner")
+		else:
+			if id == DISTRICT_ZONE:
+				if engine.add_district(district_type, zone_origin, tile, district_name):
+					map.districts = engine.districts()
+					_set_tool(QUERY)
+					_open_districts()
+				else:
+					zone_origin = INVALID_TILE
+					map.zone_start = INVALID_TILE
+					_notice("Draw a district at least 2 × 2 tiles, or check the 12-district limit")
+			else:
+				engine.set_mayor_zone(zone_origin, tile)
+				_set_tool(QUERY)
+				_open_mayor()
+		return
+	var error: String = engine.edit_tile(id, tile, map.layer)
+	if error.is_empty():
+		if not quiet:
+			_effect("Build1.wav" if id > 0 else "Click.wav", -11.0)
+		map.mark_dirty()
+		if tile == selected:
+			_refresh_inspector()
+	elif not quiet:
+		_notice(error)
+
+
+func _notice(text: String) -> void:
+	if is_instance_valid(news):
+		news.text = text
+		news.tooltip_text = text
+		notice_until = Time.get_ticks_msec() + 5000
+
+
+func _refresh_hud(refresh_map: bool) -> void:
+	stats = engine.snapshot()
+	var label := str(stats.city_name)
+	var year := 1 + floori(float(stats.day) / 1200.0)
+	var month := 1 + floori(float(int(stats.day) % 1200) / 100.0)
+	hud_summary.text="%02d. %s %d"%[1+floori((int(stats.day)%100)*0.3),["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][month-1],year-1]
+	hud_summary.tooltip_text=label
+	cash.text=_comma(stats.money).replace(","," ")+" $"
+	_report()
+	if Time.get_ticks_msec() >= notice_until:
+		var headlines: PackedStringArray = stats.headlines
+		news.text = "Show information about selected building." if current_tool==QUERY else (headlines[0] if not headlines.is_empty() else "")
+		news.tooltip_text = news.text
+	if refresh_map:
+		var hovered:=get_viewport().gui_get_hovered_control()
+		if page==4 and (hovered==null or not inspector_panel.is_ancestor_of(hovered)): _refresh_inspector()
+		var rgb: PackedByteArray = engine.map_overlay(overlay_index)
+		var image := Image.create_from_data(stats.size, stats.size, false, Image.FORMAT_RGB8, rgb)
+		if minimap.texture is ImageTexture and minimap.texture.get_width() == stats.size:
+			minimap.texture.update(image)
+		else:
+			minimap.texture = ImageTexture.create_from_image(image)
+		if overlay_index==0:
+			if is_instance_valid(map.overview) and map.overview.material_override.albedo_texture.get_width()==stats.size:
+				map.overview.material_override.albedo_texture.update(image)
+			else:
+				map.set_overview(ImageTexture.create_from_image(image))
+
+
+func _minimap_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var tile := Vector2i(event.position / minimap.size * float(map.map_size))
+		map.center_on(tile)
+		minimap.accept_event()
+
+
+func _select(tile: Vector2i) -> void:
+	detail_index=posmod(detail_index+1,3) if page==4 and selected==tile else 0
+	selected = tile
+	_turn(4)
+	_refresh_inspector()
+	_effect("Click.wav", -15.0)
+
+
+func _refresh_inspector() -> void:
+	_clear(inspector)
+	var data: Dictionary = engine.inspect_tile(selected)
+	if page!=4: return
+	if data.is_empty():
+		_turn(0)
+		return
+	var lines:PackedStringArray=data.get("production_lines" if detail_index==1 else "inventory_lines",PackedStringArray())
+	if detail_index==2 or lines.is_empty():
+		lines=PackedStringArray([str(data.name),"Location\t%d, %d"%[data.anchor.x,data.anchor.y],"Pollution\t%d"%data.pollution,"Altitude\t%s"%data.get("altitude","—")])
+		if data.has("status"): lines.append(data.status)
+		if data.has("residents"): lines.append("Residents\t%s / %s"%[data.residents,data.capacity])
+	for entry in lines:
+		var parts:=entry.split("\t")
+		var row:=UI.row(inspector,3)
+		for i in parts.size():
+			var label:=UI.label(parts[i],14)
+			if i==0:
+				label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+				label.clip_text=true
+				label.tooltip_text=parts[i]
+				label.mouse_filter=Control.MOUSE_FILTER_PASS
+			else:
+				label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+				label.custom_minimum_size.x=57
+			row.add_child(label)
+	for note in data.get("notes",[]):
+		_wrapped(inspector,str(note),235,Color("#ebce8d"))
+	if data.get("rocket_ready", false):
+		inspector.add_child(UI.button("Launch rocket", func():
+			if engine.launch_rocket(Vector2i(data.anchor)):
+				_notice("Rocket launching")
+				_refresh_inspector()))
+	if data.id==6:
+		inspector.add_child(UI.button("Trade",_open_market_trade.bind(Vector2i(data.anchor))))
+	if data.has("residents"):
+		inspector.add_child(UI.label("Property value  $"+_comma(data.get("property",0))+"/tile",14))
+	if data.id == 17:
+		var actions := UI.row(inspector)
+		actions.add_child(UI.button("Trade", _open_port_trade.bind(Vector2i(data.anchor))))
+		actions.add_child(UI.button("History", _open_port_history.bind(Vector2i(data.anchor), data.stock)))
+
+
+func _open_port_trade(tile: Vector2i) -> void:
+	var data: Dictionary = engine.inspect_tile(tile)
+	if data.get("id") != 17:
+		return
+	var content := _open_modal("Port trade", 480)
+	var scroller := ScrollContainer.new()
+	scroller.custom_minimum_size = Vector2(480, 330)
+	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroller)
+	var rows:=GridContainer.new()
+	rows.columns=3
+	rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroller.add_child(rows)
+	for caption in ["Product","Import","Export"]:
+		var heading:=UI.label(caption,17)
+		heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		rows.add_child(heading)
+	for stock:Dictionary in data.stock:
+		if not stock.has("trade"): continue
+		var label:=UI.label(stock.name)
+		label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		rows.add_child(label)
+		var buy:=_trade_check(rows,stock.trade==1,stock.can_import)
+		var sell:=_trade_check(rows,stock.trade==2,stock.can_export)
+		buy.toggled.connect(_port_change.bind(tile,stock.id,1,sell))
+		sell.toggled.connect(_port_change.bind(tile,stock.id,2,buy))
+	content.add_child(UI.button("History", _open_port_history.bind(tile, data.stock)))
+
+
+func _trade_check(parent:Control,on:bool,available:=true)->Button:
+	var container:=CenterContainer.new()
+	parent.add_child(container)
+	var button:=Button.new()
+	button.toggle_mode=true
+	button.button_pressed=on
+	button.custom_minimum_size=Vector2(32,32)
+	container.add_child(button)
+	var base:="images/gui/checkbox/checkbox"+("" if available else "_red")
+	if not available:button.tooltip_text="Trade temporarily closed"
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		var style:=StyleBoxTexture.new()
+		style.texture=art.texture(base+("_checked" if state.contains("pressed") else "")+".png")
+		style.set_content_margin_all(0)
+		button.add_theme_stylebox_override(state,style)
+	return button
+
+func _port_change(on:bool,tile:Vector2i,stock_id:int,mode:int,other:Button):
+	if engine.port_trade(tile,stock_id,mode if on else 0) and on:
+		other.set_pressed_no_signal(false)
+
+func _open_port_history(tile: Vector2i, stock: Array) -> void:
+	var content := _open_modal("Port trade history", 610)
+	var periods := [1, 12, 60, 120, 600, 1200]
+	var period := _options(content, "Period", ["1 month", "1 year", "5 years", "10 years", "50 years", "100 years"], 1)
+	var names := ["All products · money"]
+	var ids := [-1]
+	for item: Dictionary in stock:
+		if item.has("trade"):
+			names.append(item.name + " · units")
+			ids.append(int(item.id))
+	var category := _options(content, "Measure", names, 0)
+	var graph := TradeChart.new()
+	graph.custom_minimum_size = Vector2(610, 220)
+	content.add_child(graph)
+	var legend := UI.row(content, 18)
+	legend.add_child(UI.label("Imports", 14, TradeChart.IMPORT_COLOR))
+	legend.add_child(UI.label("Exports", 14, TradeChart.EXPORT_COLOR))
+	var amounts := UI.label("", 14, UI.MUTED)
+	content.add_child(amounts)
+	var refresh := func(_unused := 0):
+		var records: Array = engine.port_history(tile, periods[period.selected])
+		var product: int = ids[category.selected]
+		var bought := 0
+		var sold := 0
+		for entry: Dictionary in records:
+			bought += int(entry.imports) if product < 0 else entry.imported[product]
+			sold += int(entry.exports_cents) if product < 0 else entry.exported[product]
+		amounts.text = "%d recorded months   ·   Imported %s   ·   Exported %s" % [
+			records.size(), "$" + _comma(bought) if product < 0 else _comma(bought),
+			"$%.2f" % (sold / 100.0) if product < 0 else _comma(sold)]
+		graph.months = records
+		graph.product = product
+		graph.bucket_size = 12 if periods[period.selected] > 120 else 1
+		graph.queue_redraw()
+	period.item_selected.connect(refresh)
+	category.item_selected.connect(refresh)
+	refresh.call()
+
+
+func _open_mayor() -> void:
+	stats = engine.snapshot()
+	var content := _open_modal("City Hall", 470)
+	var city_name := LineEdit.new()
+	city_name.placeholder_text = "City name"
+	city_name.text = stats.city_name
+	city_name.max_length = 28
+	var rename := UI.row(content)
+	city_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rename.add_child(city_name)
+	rename.add_child(UI.button("Rename", func():
+		engine.rename_city(city_name.text)
+		_open_mayor()))
+	_wrapped(content, "Approval %d%%  ·  Scope %s" % [stats.approval, stats.mayor_scope], 450)
+	_wrapped(content, stats.mayor_report, 450)
+	if stats.goal != 0:
+		_wrapped(content, stats.goal_status, 450)
+	var sections := UI.row(content)
+	sections.add_child(UI.button("Workforce", _open_workforce))
+	sections.add_child(UI.button("Districts", _open_districts))
+	sections.add_child(UI.button("Five-year plan", _open_plan))
+	sections.add_child(UI.button("Advisors", _open_advisors))
+	var outlook:=UI.row(content)
+	outlook.add_child(UI.button("Property",_open_property))
+	outlook.add_child(UI.button("The City Times",_city_times))
+	outlook.add_child(UI.button("Goals / achievements",_open_goals))
+	var next_year := 1 + floori(float(stats.next_election) / 1200.0)
+	content.add_child(UI.label("Last vote %d%%  ·  Elections held %d  ·  Next in year %d" % [stats.last_vote, stats.elections, next_year], 14, UI.MUTED))
+	_check(content, "Mayor may build", stats.mayor, func(on):
+		engine.set_policy("mayor", int(on))
+		_open_mayor())
+	_check(content, "Full autonomy", stats.autonomy, func(on):
+		engine.set_policy("autonomy", int(on))
+		_open_mayor())
+	var controls := UI.row(content)
+	controls.add_child(UI.button("Whole city", func():
+		engine.set_policy("mayor_scope_city", 0)
+		_open_mayor()))
+	controls.add_child(UI.button("Draw work area", func():
+		_close_modal()
+		_set_tool(MAYOR_ZONE)
+		_notice("Select the first corner on the map")))
+	var areas: Array = engine.districts()
+	if not areas.is_empty():
+		var area_names := ["Choose district…"]
+		for area: Dictionary in areas:
+			area_names.append(area.name)
+		var scope := _options(content, "Work in district", area_names, stats.mayor_district + 1)
+		scope.item_selected.connect(func(index):
+			if index > 0:
+				engine.set_policy("mayor_district", index - 1)
+				_open_mayor())
+	var funding := UI.row(content)
+	funding.add_child(UI.label("Annual cap"))
+	var budget := SpinBox.new()
+	budget.min_value = 5000
+	budget.max_value = 2000000
+	budget.step = 5000
+	budget.value = stats.mayor_budget
+	budget.editable = not stats.autonomy
+	budget.value_changed.connect(func(value): engine.set_policy("mayor_budget", int(value)))
+	funding.add_child(budget)
+	funding.add_child(UI.label("$%s spent" % _comma(stats.mayor_spent), 14, UI.MUTED))
+	if not stats.autonomy:
+		var pace := _options(content, "Building pace", ["Careful", "Normal", "Fast"], stats.mayor_pace - 1)
+		pace.item_selected.connect(func(index): engine.set_policy("mayor_pace", index + 1))
+		var permissions := UI.row(content)
+		_check(permissions, "Roads", stats.mayor_roads, func(on): engine.set_policy("mayor_roads", int(on)))
+		_check(permissions, "Parks", stats.mayor_parks, func(on): engine.set_policy("mayor_parks", int(on)))
+		_check(permissions, "Services", stats.mayor_services, func(on): engine.set_policy("mayor_services", int(on)))
+
+
+func _open_districts() -> void:
+	var content := _open_modal("City districts", 520)
+	var district_rows: Array = engine.districts()
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(520, minf(235.0, maxf(70.0, district_rows.size() * 40.0)))
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	var list := UI.column(scroll, 5)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if district_rows.is_empty():
+		list.add_child(UI.label("No districts yet", 15, UI.MUTED))
+	for index: int in district_rows.size():
+		var district: Dictionary = district_rows[index]
+		var item := UI.button(district.name + "  ·  " + DISTRICT_NAMES[int(district.type) - 1], _open_district.bind(index, district))
+		item.tooltip_text = district.description
+		item.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		list.add_child(item)
+	var type := _options(content, "New district type", DISTRICT_NAMES, district_type - 1)
+	var field := LineEdit.new()
+	field.placeholder_text = "District name (optional)"
+	field.max_length = 28
+	content.add_child(field)
+	_check(content, "Show district boundaries", map.show_districts, func(on):
+		map.show_districts = on
+		map.districts = engine.districts())
+	var actions := UI.row(content)
+	actions.add_child(UI.button("Draw district", func():
+		district_type = type.selected + 1
+		district_name = field.text
+		_close_modal()
+		_set_tool(DISTRICT_ZONE)
+		map.show_districts = true
+		_notice("Select the first corner on the map")))
+	actions.add_child(UI.button("City Hall", _open_mayor))
+
+
+func _open_district(index: int, district: Dictionary) -> void:
+	var content := _open_modal(district.name, 480)
+	_wrapped(content, district.description, 450)
+	var type := _options(content, "District type", DISTRICT_NAMES, district.type - 1)
+	var field := LineEdit.new()
+	field.text = district.name
+	field.max_length = 28
+	content.add_child(field)
+	var actions := UI.row(content)
+	actions.add_child(UI.button("Apply", func():
+		engine.edit_district(index, type.selected + 1, field.text)
+		map.districts = engine.districts()
+		_open_districts()))
+	actions.add_child(UI.button("View on map", func():
+		_close_modal()
+		map.show_districts = true
+		map.center_on(Vector2i((Vector2(district.start) + Vector2(district.end)) * 0.5))))
+	actions.add_child(UI.button("Remove district", func():
+		engine.edit_district(index, 0, "")
+		map.districts = engine.districts()
+		_open_districts()))
+
+
+func _open_plan() -> void:
+	stats = engine.snapshot()
+	var content := _open_modal("Five-year plan", 530)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(530, 240)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	var lines := UI.column(scroll, 8)
+	for line: String in engine.plan_lines():
+		_wrapped(lines, line, 510)
+	_check(content, "Automatically approve proposals", stats.plan_auto, func(on):
+		engine.set_policy("plan_auto", int(on))
+		_open_plan())
+	var actions := UI.row(content)
+	if stats.plan_state == 1:
+		for item in [["Approve", 0], ["Reject", 1], ["Change focus", 2]]:
+			actions.add_child(UI.button(item[0], _plan_action.bind(item[1])))
+		actions.add_child(UI.button("Budget −", _plan_budget.bind(-5000)))
+		actions.add_child(UI.button("Budget +", _plan_budget.bind(5000)))
+	actions.add_child(UI.button("City Hall", _open_mayor))
+
+
+func _plan_action(action: int) -> void:
+	engine.set_policy("plan_action", action)
+	_open_plan()
+
+
+func _plan_budget(delta: int) -> void:
+	engine.set_policy("plan_budget", delta)
+	_open_plan()
+
+
+func _open_workforce() -> void:
+	var workforce: Dictionary = engine.workforce()
+	var content := _open_modal("Skilled workforce", 480)
+	_wrapped(content, "Training and staffing at the last monthly assessment.", 450)
+	for row in [
+		["Technicians", workforce.technicians, workforce.technicians_needed, workforce.technicians_trained],
+		["Engineers", workforce.engineers, workforce.engineers_needed, workforce.engineers_trained],
+	]:
+		content.add_child(UI.label("%s   %s / %s needed   ·   +%s trained" % [
+			row[0], _comma(row[1]), _comma(row[2]), _comma(row[3])]))
+	content.add_child(UI.label("Schools working %d   ·   Universities working %d" % [
+		workforce.schools_working, workforce.universities_working], 14, UI.MUTED))
+	content.add_child(UI.label("Retired or left last month %d" % workforce.workers_lost, 14, UI.MUTED))
+	content.add_child(HSeparator.new())
+	if workforce.factories > 0:
+		content.add_child(UI.label("Factories   %d   ·   %.1f%% base speed" % [
+			workforce.factories, workforce.factory_speed]))
+	if workforce.campuses > 0:
+		content.add_child(UI.label("Technology campuses   %d   ·   %.1f%% base speed" % [
+			workforce.campuses, workforce.campus_speed]))
+	var links := UI.row(content)
+	links.add_child(UI.button("City Advisors", _open_advisors))
+	links.add_child(UI.button("City Hall", _open_mayor))
+
+
+func _open_advisors() -> void:
+	var content := _open_modal("City advisors", 540)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(540, 335)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	var list := UI.column(scroll, 9)
+	for report:Dictionary in engine.cabinet():
+		list.add_child(UI.label(report.office + "   ·   " + report.name, 16, UI.ACCENT))
+		_wrapped(list,report.headline + "  " + report.guidance,510)
+	list.add_child(HSeparator.new())
+	var items: Array = engine.advice()
+	if items.is_empty():
+		list.add_child(UI.label("No items from city advisors", 15, UI.MUTED))
+	for item: Dictionary in items:
+		list.add_child(UI.label(item.title, 17, UI.ACCENT))
+		_wrapped(list, item.text, 520)
+		for tile: Vector2i in item.locations:
+			list.add_child(UI.button("View at %d, %d" % [tile.x, tile.y], _focus_advice.bind(tile)))
+	content.add_child(UI.button("City Hall", _open_mayor))
+
+
+func _focus_advice(tile: Vector2i) -> void:
+	_close_modal()
+	map.center_on(tile)
+	_select(tile)
+
+
+func _open_budget() -> void:
+	stats = engine.snapshot()
+	var content := _open_modal("Budget", 475)
+	_wrapped(content, "Treasury $%s  ·  Education %d  ·  Crime %d  ·  Sick %d" % [
+		_comma(stats.money), stats.education, stats.crime, stats.sick], 470)
+	_check(content, "Automatically adjust taxes", stats.auto_tax, func(on): engine.set_policy("auto_tax", int(on)))
+	_check(content, "Automatically adjust service funding", stats.auto_budget, func(on):
+		engine.set_policy("auto_budget", int(on))
+		_open_budget())
+	_slider(content, "Income tax", "tax", stats.tax, stats.tax_limit, 1)
+	var names := ["Education", "Health", "Fire", "Police"]
+	for index in names.size():
+		_slider(content, names[index], "fund_%d" % index, stats.funding[index], 200, 5)
+
+
+func _slider(container: Control, caption: String, key: String, amount: int, maximum: int, step: int) -> void:
+	_percent_slider(container, caption, amount, maximum, step, func(value): engine.set_policy(key, value))
+
+
+func _percent_slider(container: Control, caption: String, amount: int, maximum: int, step: int, action: Callable) -> void:
+	var row := UI.row(container, 12)
+	var label := UI.label(caption)
+	label.custom_minimum_size.x = 130
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.max_value = maximum
+	slider.step = step
+	slider.value = amount
+	row.add_child(slider)
+	var value_label := UI.label("%d%%" % amount, 15, UI.ACCENT)
+	value_label.custom_minimum_size.x = 56
+	row.add_child(value_label)
+	slider.value_changed.connect(func(value):
+		value_label.text = "%d%%" % int(value)
+		action.call(int(value)))
+
+
+func _open_transit() -> void:
+	stats = engine.snapshot()
+	var content := _open_modal("Public transit", 475)
+	for i in MODE_NAMES.size():
+		var row := UI.row(content)
+		var status := UI.label("%s   %s passengers   ·   %s connected   ·   %s disconnected" % [
+			MODE_NAMES[i], _comma(stats.passengers[i]), _comma(stats.connected[i]), _comma(stats.disconnected[i])], 14)
+		status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(status)
+		row.add_child(UI.label("Fare", 14, UI.MUTED))
+		var fare := SpinBox.new()
+		fare.max_value = 10
+		fare.value = stats.fares[i]
+		fare.value_changed.connect(func(value): engine.set_policy("fare_%d" % i, int(value)))
+		row.add_child(fare)
+	var layers := _options(content, "View", ["Surface", "Metro tunnels", "Elevated tracks"], 0 if map.layer == 0 else map.layer - 1)
+	layers.item_selected.connect(func(index):
+		map.layer = 0 if index == 0 else index + 1
+		map.mark_dirty())
+
+
+func _open_weather() -> void:
+	stats = engine.snapshot()
+	var content := _open_modal("Weather and lighting")
+	var sky := _options(content, "Day and night", ["Cycle", "Permanent day", "Permanent night"], stats.sky_mode)
+	sky.item_selected.connect(func(index): engine.set_policy("sky", index))
+	var conditions := _options(content, "Weather", ["Changing"] + WEATHER, stats.weather_mode)
+	conditions.item_selected.connect(func(index): engine.set_policy("weather", index))
+
+
+func _audio_slider(container: Control, caption: String, amount: int, action: Callable) -> void:
+	_percent_slider(container, caption, amount, 100, 5, action)
+
+
+func _gain(level: int) -> float:
+	return -80.0 if level == 0 else linear_to_db(level / 100.0)
+
+
+func _play_music() -> void:
+	if not audio_available or not music_on:
+		return
+	music.stream = art_stream("music/default/" + playlist[track])
+	track = (track + 1) % playlist.size()
+	if music_on and music.stream:
+		music.play()
+
+
+func _exit_tree() -> void:
+	art.finish_pending()
+	for path: String in startup_audio.keys():
+		ResourceLoader.load_threaded_get(path)
+	startup_audio.clear()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(map) and map.fly:
+		map.toggle_fly()
+		orbit_held=false
+		pan_held=false
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and music.is_inside_tree():
+		music.stop()
+		rain.stop()
+		sound.stop()
+
+
+func _effect(file: String, volume: float) -> void:
+	if audio_available and sound_on:
+		sound.stream = art_stream("sounds/" + file)
+		sound.volume_db = volume + _gain(effects_volume)
+		if sound.stream:
+			sound.play()
+
+
+func art_stream(path: String) -> AudioStream:
+	return load("res://assets/" + path)
+
+
+func _comma(value: int) -> String:
+	var result := str(absi(value))
+	var i := result.length() - 3
+	while i > 0:
+		result = result.insert(i, ",")
+		i -= 3
+	return ("−" if value < 0 else "") + result
+
+const TOPICS := {0: 'query', -1: 'bulldoze', -2: 'river', -3: 'evacuate', 4: 'residential', 36: 'residential', 37: 'residential', 38: 'residential', 39: 'residential', 40: 'residential', 64: 'ivory-homes', 65: 'brick-homes', 66: 'sand-homes', 106: 'gothic-home', 101: 'dacha', 102: 'villa', 103: 'luxury-apartments', 104: 'residential-skyscraper', 6: 'market', 5: 'farm', 41: 'waterwell', 53: 'cafe', 54: 'foodhall', 79: 'fishing-station', 93: 'city-vineyard', 94: 'city-winery', 95: 'sparkling-cellar', 96: 'city-distillery', 26: 'school', 13: 'university', 30: 'firestation', 22: 'health', 31: 'cricket', 63: 'police', 70: 'football-stadium', 88: 'regional-hospital', 89: 'university-campus', 7: 'track', 11: 'road', 85: 'ev-charging', 55: 'bus-stop', 56: 'bus-terminal', 9: 'rail', 57: 'rail-station', 60: 'metro-track', 58: 'metro-station', 61: 'elevated-track', 59: 'elevated-station', 17: 'port', 51: 'warehouse', 71: 'distribution-center', 87: 'delivery-hub', 1: 'powerline', 10: 'powerscoal', 2: 'powerssolar', 3: 'substation', 24: 'windmill', 49: 'windmill', 74: 'nuclear-power', 82: 'utility-solar-farm', 83: 'grid-battery', 8: 'coalmine', 15: 'oremine', 97: 'gold-mine', 98: 'oil-well', 29: 'pottery', 27: 'blacksmith', 28: 'mill', 12: 'industryl', 18: 'industryh', 52: 'technology-campus', 67: 'glass-offices', 68: 'bronze-offices', 69: 'deco-offices', 72: 'computer-factory', 73: 'car-factory', 86: 'data-center', 99: 'oil-refinery', 100: 'jewelry-shop', 19: 'park', 75: 'city-park', 16: 'tip', 20: 'recycle', 14: 'commune', 80: 'wood-farm', 81: 'lumber-sawmill', 84: 'waste-energy', 25: 'monument', 23: 'rocket', 62: 'church', 76: 'airport', 77: 'racing-circuit', 78: 'amusement-park', 90: 'city-hotel', 91: 'convention-center', 92: 'city-museum', 107: 'city-hall', 108: 'parliament', 105: 'cinema', 109: 'courthouse', 110: 'municipal-bank'}
+func _icon_input(event:InputEvent,id:int):
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
+		_open_help(TOPICS[id])
+
+func _open_market_trade(tile: Vector2i):
+	var data:Dictionary=engine.inspect_tile(tile)
+	if data.get("id",-1)!=6:return
+	var content:=_open_modal("Market trade",440)
+	var table:=GridContainer.new()
+	table.columns=3
+	table.add_theme_constant_override("h_separation",18)
+	table.add_theme_constant_override("v_separation",6)
+	content.add_child(table)
+	for name in ["Commodity","Buy","Sell"]:table.add_child(UI.label(name,16,UI.ACCENT))
+	var changes:Dictionary={}
+	for good in data.stock:
+		if not good.has("buy"):continue
+		table.add_child(UI.label(good.name,15))
+		var buy:=_trade_check(table,good.buy)
+		var sell:=_trade_check(table,good.sell)
+		changes[good.id]=[buy,sell]
+	content.add_child(UI.button("Apply",func():
+		for id in changes:
+			engine.market_trade(tile,id,true,changes[id][0].button_pressed)
+			engine.market_trade(tile,id,false,changes[id][1].button_pressed)
+		_close_modal()
+		_refresh_inspector()))
+	content.add_child(UI.button("Go to market",_focus_advice.bind(tile)))
+
+func _begin_property_zone(type:int):
+	district_type=type
+	district_name=""
+	_close_modal()
+	_set_tool(DISTRICT_ZONE)
+	map.show_districts=true
+	_notice("Select the first corner on the map")
+
+func _open_property():
+	var content:=_open_modal("Property and redevelopment",510)
+	_wrapped(content,"Land values develop automatically with services, jobs, attractiveness and transport. Heritage districts preserve historic character.",490)
+	content.add_child(UI.button("Draw gentrification zone",_begin_property_zone.bind(6)))
+	content.add_child(UI.button("Draw historic district",_begin_property_zone.bind(7)))
+	content.add_child(UI.button("Most expensive sites and proposals",_property_sites))
+	content.add_child(UI.button("City districts",_open_districts))
+
+func _property_sites():
+	var content:=_open_modal("Residential sites and redevelopment proposals",510)
+	var items:Array=engine.property_sites()
+	if items.is_empty(): _wrapped(content,"Build homes to see residential value estimates here.",490)
+	for item:Dictionary in items:
+		var tile:Vector2i=item.tile
+		if item.proposal:
+			content.add_child(UI.button("Review "+str(item.name)+" proposal at %d, %d"%[tile.x,tile.y],_confirm_redevelopment.bind(item)))
+		else:
+			content.add_child(UI.button("%s   $%s/tile   %d, %d"%[item.name,_comma(item.price),tile.x,tile.y],_focus_advice.bind(tile)))
+	content.add_child(UI.button("Property",_open_property))
+
+func _confirm_redevelopment(item:Dictionary):
+	var content:=_open_modal("Convert idle factory")
+	_wrapped(content,"Replace the idle factory with "+str(item.name)+" for $"+_comma(item.price)+". This removes the old factory.",420)
+	content.add_child(UI.button("Approve construction",func():
+		if engine.redevelop(item.tile):
+			map.mark_dirty()
+			_focus_advice(item.tile)
+		else:
+			_notice("This proposal is no longer available.")
+			_property_sites()))
+	content.add_child(UI.button("Back",_property_sites))
+
+func _open_goals():
+	stats=engine.snapshot()
+	var content:=_open_modal("Goals and achievements",510)
+	_wrapped(content,stats.goal_status,490)
+	content.add_child(HSeparator.new())
+	var names:=["Clean grid with 12 powered neighborhoods","Export port economy","Tourist destination"]
+	for i in 3:
+		var earned:bool=(int(stats.achievements)&(1<<i))!=0
+		content.add_child(UI.label(("Earned  ·  " if earned else "In progress  ·  ")+names[i],15,UI.ACCENT if earned else UI.MUTED))
+
+func _paper_label(parent:Control,value:String,pt:int,width:int,center:=false) -> Label:
+	var l:=UI.label(value,pt,Color("#34261c"))
+	var f:=SystemFont.new()
+	f.font_names=PackedStringArray(["Georgia","Liberation Serif","DejaVu Serif"])
+	l.add_theme_font_override("font",f)
+	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x=width
+	if center:l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(l)
+	return l
+
+func _city_times():
+	stats=engine.snapshot()
+	var content:=_open_modal("Local press",730)
+	var paper:=PanelContainer.new()
+	paper.add_theme_stylebox_override("panel",UI.box(Color("#ecdbb9"),Color("#67503a"),1,0,16,12))
+	content.add_child(paper)
+	var column:=UI.column(paper,8)
+	_paper_label(column,"THE CITY TIMES",38,690,true)
+	_paper_label(column,"%s  ·  %s  ·  Year %d / Month %d"%[stats.city_name if not str(stats.city_name).is_empty() else "Local edition",stats.season,int(stats.day/1200),int(stats.day/100)%12+1],16,690,true)
+	column.add_child(HSeparator.new())
+	var advice:Array=engine.advice()
+	_paper_label(column,advice[0].title if not advice.is_empty() else "A quiet month at City Hall",27,690,true)
+	var row:=UI.row(column,12)
+	_paper_label(row,advice[0].text if not advice.is_empty() else "The council reports no urgent problems. Building activity and city finances are reviewed each month.",17,220)
+	_paper_label(row,advice[1].title+"\n"+advice[1].text if advice.size()>1 else "Public approval is %s%% this month."%stats.approval,16,220)
+	var picture:=TextureRect.new()
+	picture.texture=art.texture("images/readable/paper-museum.png")
+	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.custom_minimum_size=Vector2(220,180)
+	row.add_child(picture)
+	column.add_child(HSeparator.new())
+	var footer:=UI.row(column,12)
+	var business:=UI.column(footer)
+	_paper_label(business,"BUSINESS",20,258)
+	_paper_label(business,"Treasury $%s. Monthly receipts $%s, operating costs $%s."%[_comma(stats.money),_comma(stats.monthly_receipts),_comma(stats.operating_cost)],16,258)
+	var neighbors:=UI.column(footer)
+	_paper_label(neighbors,"AROUND TOWN",20,420)
+	_paper_label(neighbors,"Public approval %d%%. Farm yield %d%% of normal this season."%[stats.approval,stats.harvest],16,420)
+	var actions:=UI.row(content)
+	if not advice.is_empty() and not advice[0].locations.is_empty():
+		actions.add_child(UI.button("Visit lead story",_focus_advice.bind(advice[0].locations[0])))
+	else:actions.add_child(UI.button("Council report",_open_advisors))
+	actions.add_child(UI.button("Archive",_paper_archive))
+
+func _paper_archive():
+	var content:=_open_modal("The City Times archive",580)
+	var lines:PackedStringArray=engine.snapshot().headlines
+	if lines.is_empty():_wrapped(content,"The first issue arrives at the monthly review.",560)
+	for line in lines:_wrapped(content,line,560)
+	content.add_child(UI.button("Back to newspaper",_city_times))

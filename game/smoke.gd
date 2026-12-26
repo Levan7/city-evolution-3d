@@ -1,0 +1,15 @@
+extends SceneTree
+func _initialize():
+	var e = ClassDB.instantiate("CityEvolutionEngine")
+	var a = preload("res://scripts/city_art.gd").new()
+	print("register ",a.initialize(e))
+	print("create ",e.new_city(0,100,true,false,123,0))
+	print("snapshot ",e.snapshot().get("focus"))
+	print("tiles ",e.scene_cells(Rect2i(10,10,20,20)).size())
+	print("catalog ",e.catalogue().size())
+	print("advance ",e.advance(3,60))
+	print("save ",e.save_city(ProjectSettings.globalize_path("user://smoke.scn.gz")))
+	print("load ",e.load_city(ProjectSettings.globalize_path("user://smoke.scn.gz")))
+	print("opening ",e.load_city(ProjectSettings.globalize_path("res://assets/opening/good_times.scn.gz")))
+	print(e.snapshot().get("buildings"))
+	quit()

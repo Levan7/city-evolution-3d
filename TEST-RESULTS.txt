@@ -1,0 +1,155 @@
+Alpha 4. Godot 4.8 headless on Linux with the exported game PCK and Linux bridge.
+Windows DLL cross-compiled. Windows startup, graphics and audio remain unverified.
+86936530ed38d5f4feb0036dcaf324b1fbd0588500a08fa143a8cf55bcc5a95d  win-build-work/CityEvolution3D.pck
+325453927c8e08fa06d9e0f8de6ecba0ebe402d5569d08390ace038434cbc1c8  Port/game/bin/city_bridge.dll
+
+click_check
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[startup] Title ready in 79 ms
+[menu] New world at window size (960, 640)
+[menu] Load city at window size (960, 640)
+[menu] Settings at window size (960, 640)
+[menu] About / Credits at window size (960, 640)
+PASS clicks (960, 640)
+[menu] New world at window size (1280, 800)
+[menu] Load city at window size (1280, 800)
+[menu] Settings at window size (1280, 800)
+[menu] About / Credits at window size (1280, 800)
+PASS clicks (1280, 800)
+[menu] New world at window size (1920, 1027)
+[menu] Load city at window size (1920, 1027)
+[menu] Settings at window size (1920, 1027)
+[menu] About / Credits at window size (1920, 1027)
+PASS clicks (1920, 1027)
+[menu] Continue city at window size (1920, 1027)
+carving river ...
+ done
+setting up ecology ... done
+[startup] Simulation ready in 81 ms
+[startup] City view ready in 155 ms
+Art comparison draw count 865
+Forest ["Forest", "Fertility\t16\t100.0%", "busy\t0.0%", "Pollution\t0", "", "Inventory:", "<-- Coal\t0\t0.0%", "<-- Ore\t0\t0.0%", "<-- Steel\t0\t0.0%", "--> Waste\t0\t0.0%", "--> Water\t0\t0.0%"]
+[menu] Save city at window size (1920, 1027)
+[menu] Load city at window size (1920, 1027)
+[startup] Simulation ready in 272 ms
+[startup] City view ready in 288 ms
+PASS save and load through slot six
+[menu] Continue city at window size (1920, 1027)
+PASS Continue, overlay modes, Save screen and resume
+[menu] New world at window size (1920, 1027)
+[startup] Simulation ready in 299 ms
+[startup] City view ready in 426 ms
+PASS New world to Good Times via clicks
+
+hud_test
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[startup] Title ready in 93 ms
+[startup] Simulation ready in 259 ms
+[startup] City view ready in 458 ms
+View (1920, 1027) tile (128.0, 0.0) (0.0, 64.00006) map [P: (1656.0, 639.0), S: (264.0, 264.0)] tools [P: (1.0, 1.0), S: (54.0, 43.0)]
+View (1280, 720) tile (128.0, 0.000031) (0.0, 64.00003) map [P: (1016.0, 332.0), S: (264.0, 264.0)] tools [P: (1.0, 1.0), S: (54.0, 43.0)]
+View (960, 640) tile (128.0, 0.0) (0.0, 64.0) map [P: (696.0, 252.0), S: (264.0, 264.0)] tools [P: (1.0, 1.0), S: (54.0, 43.0)]
+Extra 50 Park (Pond)
+PASS HUD
+
+parity_test
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[startup] Title ready in 75 ms
+[startup] Simulation ready in 337 ms
+[startup] City view ready in 563 ms
+PASS property, City Times, goals, market trade
+pooring 1 lakes ...
+ done
+setting up ecology ... done
+[startup] Simulation ready in 38 ms
+[startup] City view ready in 72 ms
+PASS early-era horses, carriage and animated horse/turbine geometry, actual assets { "Actor/pedestrian": true, "Actor/horse-walk": true }
+PASS holiday clock
+
+integration
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[startup] Title ready in 80 ms
+[startup] Simulation ready in 338 ms
+[startup] City view ready in 566 ms
+city 743 groups 98
+chunks 12 models 81
+[startup] Simulation ready in 436 ms
+[startup] City view ready in 473 ms
+restored 743
+[startup] Simulation ready in 12 ms
+[startup] City view ready in 20 ms
+added 4 Residence
+added 7 Track
+added 106 Gothic home
+added 107 City hall
+build rule 101 insufficient tech: current = 0, required = 40000
+build rule 11 insufficient tech: current = 0, required = 50000
+build rule 22 insufficient tech: current = 0, required = 110000
+PASS city creation, building, camera, save, reload, catalogue geometry
+
+scenarios_test
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[startup] Title ready in 77 ms
+[startup] Simulation ready in 303 ms
+[startup] City view ready in 349 ms
+SCENARIO Beach 23 -> 71 buildings 1
+[startup] Simulation ready in 318 ms
+[startup] City view ready in 510 ms
+SCENARIO good_times 803918 -> 803966 buildings 743
+[startup] Simulation ready in 324 ms
+[startup] City view ready in 356 ms
+SCENARIO bad_times 812839 -> 812887 buildings 751
+[startup] Simulation ready in 313 ms
+[startup] City view ready in 359 ms
+SCENARIO extreme_arid 109 -> 157 buildings 27
+[startup] Simulation ready in 238 ms
+[startup] City view ready in 249 ms
+SCENARIO extreme_wetland 286 -> 334 buildings 27
+[startup] Simulation ready in 398 ms
+[startup] City view ready in 475 ms
+SCENARIO Rocket_98 793565 -> 793613 buildings 3167
+[startup] Simulation ready in 241 ms
+[startup] City view ready in 259 ms
+SCENARIO Transport-Sandbox 100 -> 148 buildings 450
+carving river ...
+ done
+setting up ecology ... done
+[startup] Simulation ready in 25 ms
+[startup] City view ready in 30 ms
+SIZE 50 placed 54
+carving river ...
+ done
+setting up ecology ... done
+[startup] Simulation ready in 70 ms
+[startup] City view ready in 80 ms
+SIZE 100 placed 54
+carving river ...
+ done
+setting up ecology ... done
+[startup] Simulation ready in 207 ms
+[startup] City view ready in 219 ms
+SIZE 150 placed 54
+carving river ...
+ done
+setting up ecology ... done
+[startup] Simulation ready in 372 ms
+[startup] City view ready in 403 ms
+SIZE 200 placed 54
+carving river ...
+ done
+setting up ecology ... done
+[startup] Simulation ready in 607 ms
+[startup] City view ready in 624 ms
+SIZE 300 placed 54
+carving river ...
+ done
+setting up ecology ... done
+[startup] Simulation ready in 1441 ms
+[startup] City view ready in 1470 ms
+SIZE 400 placed 54
+PASS scenarios and map sizes

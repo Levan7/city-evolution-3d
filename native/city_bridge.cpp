@@ -1,0 +1,1153 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "binding.hpp"
+#include "lincity-ng/Mps.hpp"
+#include "lincity/init_game.hpp"
+#include "lincity/modules/civic_buildings.hpp"
+#include "lincity/groups.hpp"
+#include "lincity/modules/all_modules.hpp"
+#include "lincity/traffic_era.hpp"
+#include "lincity/street_routes.hpp"
+#include "lincity/modules/river_industries.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <ctime>
+#include <cstdlib>
+#include <map>
+#include <utility>
+#include <vector>
+
+using namespace godot;
+
+namespace {
+String gd(const std::string& text) { return String(text.c_str()); }
+std::string utf8(const String& text) { return text; }
+MapPoint point(Vector2i p) { return {p.x, p.y}; }
+
+std::filesystem::path path_for(const String& path) {
+    return std::filesystem::u8path(utf8(path));
+}
+
+ConstructionGroup* tool_group(int id) {
+    if (id <= 0 || id >= NUM_OF_GROUPS || id == GROUP_FIRE || id == GROUP_SHANTY ||
+        id == GROUP_WATER || GROUP_IS_BARE(id) ||
+        id == GROUP_TRACK_BRIDGE || id == GROUP_ROAD_BRIDGE || id == GROUP_RAIL_BRIDGE)
+        return nullptr;
+    return ConstructionGroup::getConstructionGroup(id);
+}
+
+String message_text(Message::ptr message) {
+    if (!message) return {};
+    if (const auto build = dynamic_message_cast<CannotBuildMessage>(message)) {
+        if (auto reason = build->getReason()) return gd(reason->str());
+    }
+    return gd(message->str());
+}
+
+bool port_product(int product) {
+    return product >= STUFF_INIT && product < STUFF_COUNT &&
+           portConstructionGroup.commodityRates.count(static_cast<Commodity>(product)) != 0;
+}
+} // namespace
+
+namespace godot {
+class CityEvolutionEngine : public RefCounted {
+    GDCLASS(CityEvolutionEngine, RefCounted)
+
+    static inline std::map<const ResourceGroup*, int> resource_ids;
+    static inline std::map<std::string, int> extra_art;
+    std::unique_ptr<World> world;
+    unsigned long animation_ms = 0;
+
+    struct StreetActor {
+        std::vector<MapPoint> path;
+        double progress;
+        int step;
+        unsigned appearance;
+        bool vehicle;
+        int wait = 0;
+    };
+    std::vector<StreetActor> street_actors;
+    unsigned long street_refresh_at = 0;
+    bool street_traffic = true;
+
+    struct RiverBoat {
+        std::string asset;
+        std::vector<MapPoint> path;
+        MapPoint dock;
+        int group, tile_ms, stop_ms, width, offset;
+    };
+    std::vector<RiverBoat> river_boats;
+    unsigned long river_refresh_at = 0;
+
+    void refresh_river_routes() {
+        if (animation_ms < river_refresh_at) return;
+        river_refresh_at = animation_ms + 10000;
+        river_boats.clear();
+        const auto add_boat = [&](MapPoint start, MapPoint dock, int group, const char* asset,
+                                  int distance, int tile_ms, int stop_ms, int width) {
+            auto path = waterRoute(*world, start, {-1, -1}, distance);
+            if (path.size() >= 3)
+                river_boats.push_back({asset, std::move(path), dock, group,
+                    tile_ms, stop_ms, width, int(river_boats.size()) * 1700});
+        };
+        const int n = world->map.len();
+        for (int region = 1; region <= 3; ++region) {
+            const int row = n * region / 4;
+            MapPoint start{-1, -1};
+            for (int y = row; y < std::min(n - 1, row + 9) && start.x < 0; ++y) {
+                for (int x = 1; x < n - 1; ++x) {
+                    if (!world->map({x,y})->is_river()) continue;
+                    start = {x, y};
+                    break;
+                }
+            }
+            if (start.x >= 0) add_boat(start, {}, 0, "Actor/cabin-launch", 24, 1450, 1000, 51);
+        }
+        for (const auto* building : world->map.constructions) {
+            const int group = building->constructionGroup->group;
+            if (building->isDead() || (group != GROUP_PORT && group != GROUP_FISHERY)) continue;
+            if (river_boats.size() >= 28) break;
+            if (group == GROUP_PORT) {
+                const auto* port = static_cast<const Port*>(building);
+                if (!port->busy && !port->working_days) continue;
+            } else if (!static_cast<const RiverIndustry*>(building)->operating) {
+                continue;
+            }
+            const auto docks = shorelineWater(*world, building->point, building->constructionGroup->size);
+            if (docks.empty()) continue;
+            const auto start = docks[docks.size() / 2];
+            if (group == GROUP_PORT)
+                add_boat(start, building->point, group, "Actor/coastal-freighter", 42, 2300, 6500, 126);
+            else
+                add_boat(start, building->point, group, "Actor/fishing-skiff", 8, 1900, 4600, 42);
+        }
+    }
+
+    void reset_animation() {
+        animation_ms = 0;
+        street_actors.clear();
+        street_refresh_at = 0;
+        river_boats.clear();
+        river_refresh_at = 0;
+    }
+
+    // A vehicle reserves both endpoints of its current segment.  Reserve the next
+    // endpoint before entering it; no vehicle can pass through a queued vehicle.
+    bool reserved(MapPoint p, const StreetActor* self) const {
+        for (const auto& a : street_actors)
+            if (&a != self && a.vehicle && a.step+1 < int(a.path.size()) &&
+                (a.path[a.step] == p || a.path[a.step+1] == p)) return true;
+        return false;
+    }
+    void advance_streets(int elapsed) {
+        for (auto& traveler : street_actors) {
+            if (traveler.step+1 >= int(traveler.path.size())) continue;
+            const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, traveler.appearance);
+            const auto here=traveler.path[traveler.step];
+            const double congestion=traveler.vehicle?1.0+std::min(1.0,world->transit.roadTripsAt(here,world->map.len())/6000.0):1.0;
+            const double next=traveler.progress+elapsed / ((traveler.vehicle ? (motor ? 2800.0 : 3600.0) : 5200.0)*congestion);
+            if (next < 1.0) { traveler.progress=next; continue; }
+            if (traveler.vehicle && traveler.step+2<int(traveler.path.size()) &&
+                reserved(traveler.path[traveler.step+2], &traveler)) {
+                traveler.progress=0.98;
+                traveler.wait+=elapsed;
+                // Clear an irrecoverable visual jam, without altering simulation.
+                if(traveler.wait>=15000) traveler.step=int(traveler.path.size())-1;
+                continue;
+            }
+            traveler.wait=0;
+            traveler.progress=next-1.0;
+            ++traveler.step;
+        }
+        street_actors.erase(std::remove_if(street_actors.begin(), street_actors.end(), [&](const auto& a) {
+            return a.step + 1 >= static_cast<int>(a.path.size()) ||
+                !isStreetTile(*world, a.path[a.step]) || !isStreetTile(*world, a.path[a.step + 1]) ||
+                (a.vehicle ? !street_traffic : !world->evolution.pedestrians);
+        }), street_actors.end());
+    }
+
+    void refresh_streets(Rect2i region) {
+        if (animation_ms < street_refresh_at || (!street_traffic && !world->evolution.pedestrians)) return;
+        street_refresh_at = animation_ms + 5000;
+        std::vector<MapPoint> streets;
+        for (int y = region.position.y; y < region.get_end().y; ++y)
+            for (int x = region.position.x; x < region.get_end().x; ++x)
+                if (isStreetTile(*world, {x, y})) streets.emplace_back(x, y);
+        if (streets.empty()) return;
+        const size_t target = std::min<size_t>(96, streets.size() / 2 + 1 + std::min<size_t>(std::max(0,world->evolution.visitorDemand),streets.size()/3));
+        for (size_t i = 0; i < target * 3 && street_actors.size() < target; ++i) {
+            const unsigned seed = static_cast<unsigned>(i * 2246822519U + animation_ms * 2654435761U);
+            const auto position = streets[seed % streets.size()];
+            const bool vehicle = street_traffic && (!world->evolution.pedestrians || seed % 3 == 0);
+            if (std::any_of(street_actors.begin(), street_actors.end(),
+                [&](const auto& actor) { return actor.path[actor.step] == position; })) continue;
+            auto route = planStreetTrip(*world, position, seed);
+            if (route.size() < 2) continue;
+            if(vehicle && (reserved(position,nullptr)||reserved(route.front(),nullptr))) continue;
+            route.insert(route.begin(), position);
+            street_actors.push_back({std::move(route), 0.0, 0, seed, vehicle});
+        }
+    }
+
+    int resource_id(const ResourceGroup* group) const {
+        const auto it = resource_ids.find(group);
+        return it == resource_ids.end() ? -1 : it->second;
+    }
+
+    Construction* at(Vector2i location) const {
+        if (!world || !world->map.is_inside(point(location))) return nullptr;
+        return world->map(point(location))->reportingConstruction;
+    }
+
+public:
+    static void _bind_methods() {
+        ClassDB::bind<&CityEvolutionEngine::market_trade>("market_trade", &CityEvolutionEngine::market_trade);
+        ClassDB::bind<&CityEvolutionEngine::property_sites>("property_sites", &CityEvolutionEngine::property_sites);
+        ClassDB::bind<&CityEvolutionEngine::redevelop>("redevelop", &CityEvolutionEngine::redevelop);
+        ClassDB::bind<&CityEvolutionEngine::cabinet>("cabinet", &CityEvolutionEngine::cabinet);
+        ClassDB::bind<&CityEvolutionEngine::scene_cells>("scene_cells", &CityEvolutionEngine::scene_cells);
+        ClassDB::bind<&CityEvolutionEngine::register_art>("register_art", &CityEvolutionEngine::register_art);
+        ClassDB::bind<&CityEvolutionEngine::new_world>("new_city", &CityEvolutionEngine::new_world);
+        ClassDB::bind<&CityEvolutionEngine::load_city>("load_city", &CityEvolutionEngine::load_city);
+        ClassDB::bind<&CityEvolutionEngine::save_city>("save_city", &CityEvolutionEngine::save_city);
+        ClassDB::bind<&CityEvolutionEngine::catalogue>("catalogue", &CityEvolutionEngine::catalogue);
+        ClassDB::bind<&CityEvolutionEngine::build_check>("build_check", &CityEvolutionEngine::build_check);
+        ClassDB::bind<&CityEvolutionEngine::edit_tile>("edit_tile", &CityEvolutionEngine::edit_tile);
+        ClassDB::bind<&CityEvolutionEngine::advance>("advance", &CityEvolutionEngine::advance);
+        ClassDB::bind<&CityEvolutionEngine::take_messages>("take_messages", &CityEvolutionEngine::take_messages);
+        ClassDB::bind<&CityEvolutionEngine::snapshot>("snapshot", &CityEvolutionEngine::snapshot);
+        ClassDB::bind<&CityEvolutionEngine::inspect_tile>("inspect_tile", &CityEvolutionEngine::inspect_tile);
+        ClassDB::bind<&CityEvolutionEngine::render_tiles>("render_tiles", &CityEvolutionEngine::render_tiles);
+        ClassDB::bind<&CityEvolutionEngine::map_overlay>("map_overlay", &CityEvolutionEngine::map_overlay);
+        ClassDB::bind<&CityEvolutionEngine::minimap>("minimap", &CityEvolutionEngine::minimap);
+        ClassDB::bind<&CityEvolutionEngine::resident_count>("resident_count", &CityEvolutionEngine::resident_count);
+        ClassDB::bind<&CityEvolutionEngine::set_policy>("set_policy", &CityEvolutionEngine::set_policy);
+        ClassDB::bind<&CityEvolutionEngine::set_mayor_zone>("set_mayor_zone", &CityEvolutionEngine::set_mayor_zone);
+        ClassDB::bind<&CityEvolutionEngine::set_focus>("set_focus", &CityEvolutionEngine::set_focus);
+        ClassDB::bind<&CityEvolutionEngine::rename_city>("rename_city", &CityEvolutionEngine::rename_city);
+        ClassDB::bind<&CityEvolutionEngine::districts>("districts", &CityEvolutionEngine::districts);
+        ClassDB::bind<&CityEvolutionEngine::add_district>("add_district", &CityEvolutionEngine::add_district);
+        ClassDB::bind<&CityEvolutionEngine::edit_district>("edit_district", &CityEvolutionEngine::edit_district);
+        ClassDB::bind<&CityEvolutionEngine::plan_lines>("plan_lines", &CityEvolutionEngine::plan_lines);
+        ClassDB::bind<&CityEvolutionEngine::advice>("advice", &CityEvolutionEngine::advice);
+        ClassDB::bind<&CityEvolutionEngine::launch_rocket>("launch_rocket", &CityEvolutionEngine::launch_rocket);
+        ClassDB::bind<&CityEvolutionEngine::port_history>("port_history", &CityEvolutionEngine::port_history);
+        ClassDB::bind<&CityEvolutionEngine::port_trade>("port_trade", &CityEvolutionEngine::port_trade);
+        ClassDB::bind<&CityEvolutionEngine::workforce>("workforce", &CityEvolutionEngine::workforce);
+        ClassDB::bind<&CityEvolutionEngine::park_check>("park_check", &CityEvolutionEngine::park_check);
+        ClassDB::bind<&CityEvolutionEngine::build_park>("build_park", &CityEvolutionEngine::build_park);
+        ClassDB::bind<&CityEvolutionEngine::survey_info>("survey_info", &CityEvolutionEngine::survey_info);
+        ClassDB::bind<&CityEvolutionEngine::buy_survey>("buy_survey", &CityEvolutionEngine::buy_survey);
+        ClassDB::bind<&CityEvolutionEngine::deposit_tiles>("deposit_tiles", &CityEvolutionEngine::deposit_tiles);
+    }
+
+public:
+    bool market_trade(Vector2i tile, int id, bool buying, bool enabled) {
+        if(!world || id<0 || id>=STUFF_COUNT) return false;
+        auto* m=dynamic_cast<Market*>(at(tile));
+        if(!m || m->isDead() || !m->commodityRuleCount[id].maxload) return false;
+        if(buying) m->commodityRuleCount[id].take=enabled;
+        else m->commodityRuleCount[id].give=enabled;
+        return true;
+    }
+    Array property_sites() {
+        Array items;
+        if(!world) return items;
+        auto& e=world->evolution;
+        std::vector<Construction*> homes;
+        for(auto* c:world->map.constructions) if(!c->isDead() && GROUP_IS_RESIDENCE(c->constructionGroup->group)) homes.push_back(c);
+        std::sort(homes.begin(),homes.end(),[&](auto* a,auto* b){return e.propertyPrice(a->point)>e.propertyPrice(b->point);});
+        for(size_t i=0;i<std::min<size_t>(5,homes.size());++i) {
+            auto* c=homes[i]; Dictionary d;
+            d["tile"]=Vector2i(c->point.x,c->point.y); d["name"]=gd(c->constructionGroup->name); d["price"]=e.propertyPrice(c->point); d["proposal"]=false; items.append(d);
+        }
+        int n=0;
+        for(auto* c:world->map.constructions) {
+            if(c->isDead()) continue;
+            auto* replacement=e.redevelopmentOption(*world,c->point);
+            if(!replacement) continue;
+            Dictionary d; d["tile"]=Vector2i(c->point.x,c->point.y); d["name"]=gd(replacement->name);
+            d["price"]=replacement->getCosts(*world)+c->constructionGroup->bul_cost; d["proposal"]=true; items.append(d);
+            if(++n>=5) break;
+        }
+        return items;
+    }
+    bool redevelop(Vector2i tile) {
+        if(!world || !world->map.is_inside(point(tile))) return false;
+        auto& e=world->evolution;
+        auto* replacement=e.redevelopmentOption(*world,point(tile));
+        return replacement && e.redevelopFactory(*world,point(tile),*replacement);
+    }
+    bool register_art(const PackedStringArray& names, const PackedInt32Array& counts) {
+        if (names.size() != counts.size()) return false;
+        static const bool initialized = [] { initializeModules(); return true; }();
+        (void)initialized;
+        for (int i = 0; i < names.size(); ++i) {
+            const auto name = utf8(names[i]);
+            if (name.rfind("Actor/", 0) == 0) extra_art[name] = i;
+            const auto it = ResourceGroup::resMap.find(name);
+            if (it == ResourceGroup::resMap.end() || !it->second) continue;
+            auto* group = it->second;
+            group->graphicsInfoVector.resize(std::clamp(counts[i], 0, 1024));
+            group->images_loaded = !group->graphicsInfoVector.empty();
+            resource_ids[group] = i;
+        }
+        return true;
+    }
+
+    String new_world(int kind, int size, bool village, bool no_trees, int64_t seed, int goal) {
+        if (resource_ids.empty()) return "City artwork could not be initialized.";
+        if (size != 50 && size != 100 && size != 150 && size != 200 && size != 300 && size != 400)
+            return "Unsupported city size.";
+        try {
+            city_settings settings{village, no_trees};
+            const auto world_seed = static_cast<uint32_t>(seed);
+            std::srand(world_seed);
+            using Generator = std::unique_ptr<World>(*)(city_settings*, int);
+            constexpr std::array<Generator, 5> generators = {
+                new_city, new_desert_city, new_temperate_city, new_swamp_city, new_estuary_city
+            };
+            const auto generator = kind == 6
+                ? generators[world_seed % generators.size()]
+                : generators[std::clamp(kind == 5 ? 4 : kind, 0, 4)];
+            auto city = kind == 4 ? new_barren_city(size) : generator(&settings, size);
+            city->evolution.regionalEventSeed = world_seed ? world_seed : 1;
+            city->evolution.scenarioGoal = std::clamp(goal, 0, 2);
+            city->evolution.scenarioStart = city->total_time;
+            world = std::move(city);
+            reset_animation();
+            return {};
+        } catch (const Message::Exception& e) {
+            return message_text(e.getMessage());
+        } catch (const std::exception& e) {
+            return String(e.what());
+        }
+    }
+
+    String load_city(const String& filename) {
+        if (resource_ids.empty()) return "City artwork could not be initialized.";
+        try {
+            auto loaded = World::load(path_for(filename));
+            world = std::move(loaded);
+            reset_animation();
+            return {};
+        } catch (const Message::Exception& e) {
+            return message_text(e.getMessage());
+        } catch (const std::exception& e) {
+            return String(e.what());
+        }
+    }
+
+    String save_city(const String& filename) const {
+        if (!world) return "Open a city first.";
+        const auto file = path_for(filename);
+        auto pending = file;
+        pending += ".tmp";
+        try {
+            world->save(pending);
+            std::filesystem::rename(pending, file);
+            return {};
+        } catch (const std::exception& e) {
+            std::error_code ignored;
+            std::filesystem::remove(pending, ignored);
+            return String(e.what());
+        }
+    }
+
+    Array catalogue() const {
+        Array entries;
+        if (!world) return entries;
+        for (int id = 1; id < NUM_OF_GROUPS; ++id) {
+            const auto* group = tool_group(id);
+            if (!group) continue;
+            Dictionary entry;
+            entry["id"] = id;
+            entry["name"] = gd(group->getName());
+            entry["size"] = group->size;
+            entry["cost"] = group->getCosts(*world);
+            Message::ptr reason;
+            entry["unlocked"] = group->can_build(*world, reason);
+            entry["reason"] = message_text(std::move(reason));
+            const auto resource = ResourceGroup::resMap.find(group->resourceID);
+            entry["art"] = resource == ResourceGroup::resMap.end() ? -1 : resource_id(resource->second);
+            entries.append(entry);
+        }
+        return entries;
+    }
+
+    String build_check(int id, Vector2i tile) const {
+        if (!world || !world->map.is_visible(point(tile))) return "Outside the buildable area.";
+        const auto* group = tool_group(id);
+        if (!group) return "Choose a building.";
+        Message::ptr reason;
+        if (!group->can_build(*world, reason) || !group->can_build_here(*world, point(tile), reason))
+            return reason ? message_text(reason) : String("This building cannot be placed here.");
+        return {};
+    }
+
+    String edit_tile(int id, Vector2i tile, int layer) {
+        if (!world || !world->map.is_visible(point(tile))) return "Outside the buildable area.";
+        const auto p = point(tile);
+        try {
+            if (id == -1) {
+                if ((layer == 2 || layer == 3) && world->transit.remove(*world, p, layer == 3)) return {};
+                if (layer == 2 || layer == 3) return "There is no track on this layer.";
+                world->bulldozeArea(p);
+            } else if (id == -2) {
+                world->floodArea(p);
+            } else if (id == -3) {
+                world->evacuateArea(p);
+            } else if (auto* group = tool_group(id)) {
+                if (id == GROUP_METRO_TRACK || id == GROUP_ELEVATED_TRACK) {
+                    if (!world->transit.place(*world, p, id == GROUP_ELEVATED_TRACK))
+                        return "Track cannot be placed here.";
+                } else {
+                    world->buildConstruction(*group, p);
+                }
+            } else {
+                return "Choose a building.";
+            }
+        } catch (const Message::Exception& e) {
+            return message_text(e.getMessage());
+        } catch (const std::exception& e) {
+            return String(e.what());
+        }
+        return {};
+    }
+
+    String advance(int days, int milliseconds) {
+        if (!world) return {};
+        try {
+            for (int i = 0; i < std::clamp(days, 0, 32) && !world->gameEnd; ++i) world->do_time_step();
+            const int elapsed = std::clamp(milliseconds, 0, 250);
+            const auto now=std::time(nullptr);
+            if(const auto* local=std::localtime(&now))
+                world->evolution.setHolidaySnow(CityEvolution::holiday(local->tm_mon+1,local->tm_mday));
+            world->evolution.advance(elapsed);
+            animation_ms += elapsed;
+            world->do_animate(animation_ms);
+            advance_streets(elapsed);
+        } catch (const Message::Exception& e) {
+            return message_text(e.getMessage());
+        } catch (const std::exception& e) {
+            return String(e.what());
+        }
+        return {};
+    }
+
+    PackedStringArray take_messages() {
+        PackedStringArray result;
+        if (world) for (int i = 0; i < 32; ++i) {
+            auto message = world->popMessage();
+            if (!message) break;
+            result.append(message_text(std::move(message)));
+        }
+        return result;
+    }
+
+    Dictionary snapshot() const {
+        Dictionary d;
+        if (!world) return d;
+        const auto& e = world->evolution;
+        const auto& t = world->transit;
+        const auto& c = world->civic;
+        d["coal_known"]=bool(world->coal_survey_done);
+        d["size"] = world->map.len();
+        d["focus"] = Vector2i(world->map.recentPoint.x, world->map.recentPoint.y);
+        d["day"] = world->total_time;
+        d["money"] = world->total_money;
+        d["population"] = world->stats.population.population_m.stat / NUMOF_DAYS_IN_MONTH;
+        d["unhoused"] = world->people_pool;
+        d["pedestrians"] = e.pedestrians;
+        d["traffic"] = street_traffic;
+        d["tech"] = 100.0 * world->tech_level / MAX_TECH_LEVEL;
+        d["buildings"] = static_cast<int>(world->map.constructions.size());
+        d["darkness"] = e.darkness();
+        d["snow"] = e.snowCover;
+        d["weather"] = e.currentWeather();
+        d["time"] = e.visualTime;
+        d["flash"] = e.lightningFlash();
+        d["sky_mode"] = e.skyMode;
+        d["weather_mode"] = e.weatherMode;
+        d["city_name"] = gd(e.cityName);
+        d["approval"] = e.approval;
+        d["mayor"] = e.mayorMode != 0;
+        d["autonomy"] = e.fullAutonomy;
+        d["mayor_report"] = gd(e.mayorReport);
+        d["mayor_scope"] = gd(e.mayorScopeText());
+        d["mayor_budget"] = e.mayorBudget;
+        d["mayor_spent"] = e.mayorSpent;
+        d["mayor_district"] = e.mayorScope == 1 ? e.mayorDistrict : -1;
+        d["mayor_pace"] = e.mayorPace;
+        d["mayor_roads"] = e.mayorRoads;
+        d["mayor_services"] = e.mayorServices;
+        d["mayor_parks"] = e.mayorParks;
+        d["plan_state"] = e.planState;
+        d["plan_auto"] = e.planAuto != 0;
+        d["elections"] = e.electionCount;
+        d["last_vote"] = e.lastVote;
+        d["next_election"] = e.nextElection;
+        d["tax"] = world->money_rates.income_tax;
+        d["auto_tax"] = c.autoTax;
+        d["auto_budget"] = c.autoBudget;
+        d["crime"] = c.crime;
+        d["sick"] = c.sickTotal;
+        d["education"] = c.education;
+        d["tax_limit"] = e.incomeTaxLimit;
+        d["ended"] = world->gameEnd;
+        d["goal"] = e.scenarioGoal;
+        d["achievements"]=e.achievementFlags;
+        const auto ledger=c.monthlyFiscal(*world);
+        d["monthly_receipts"]=ledger.revenue;
+        d["operating_cost"]=ledger.operating;
+        d["harvest"]=CityEvolution::harvestPercent(world->total_time);
+        d["season"]=gd(CityEvolution::seasonName(CityEvolution::seasonAt(world->total_time)));
+        d["holiday"]=e.holidaySnow;
+        d["goal_status"] = gd(regionalGoals(*world));
+        PackedInt32Array funding, passengers, connected, disconnected, fares;
+        for (int i = 0; i < 4; ++i) {
+            funding.append(c.budget[i]);
+            passengers.append(t.passengers[i]);
+            connected.append(t.connected[i]);
+            disconnected.append(t.disconnected[i]);
+            fares.append(t.fares[i]);
+        }
+        d["funding"] = funding;
+        d["passengers"] = passengers;
+        d["connected"] = connected;
+        d["disconnected"] = disconnected;
+        d["fares"] = fares;
+        PackedStringArray headlines;
+        for (const auto& line : e.news) headlines.append(gd(line));
+        d["headlines"] = headlines;
+        return d;
+    }
+
+    Dictionary inspect_tile(Vector2i tile) const {
+        Dictionary d;
+        if (!world || !world->map.is_inside(point(tile))) return d;
+        const auto& map_tile = *world->map(point(tile));
+        const auto* c = at(tile);
+        auto* group = c ? c->constructionGroup : map_tile.getTileConstructionGroup();
+        d["name"] = gd(group->getName());
+        d["id"] = group->group;
+        d["anchor"] = c ? Vector2i(c->point.x, c->point.y) : tile;
+        d["size"] = group->size;
+        d["pollution"] = map_tile.pollution;
+        d["altitude"] = map_tile.ground.altitude;
+        d["transit"] = world->transit.covered(point(tile), world->map.len());
+        const auto* home = dynamic_cast<const Residence*>(c);
+        if (home) {
+            d["residents"] = home->local_population;
+            d["capacity"] = home->max_population;
+            d["powered"] = home->hasElectricity();
+        }
+        Array stock;
+        if (c) for (int k = STUFF_INIT; k < STUFF_COUNT; ++k) {
+            const int capacity = group->commodityRuleCount[k].maxload;
+            if (capacity <= 0) continue;
+            Dictionary item;
+            item["id"] = k;
+            item["name"] = gd(Construction::getStuffName(static_cast<Commodity>(k)));
+            item["amount"] = c->commodityCount[k];
+            item["capacity"] = capacity;
+            if (const auto* market=dynamic_cast<const Market*>(c)) {
+                item["buy"]=market->commodityRuleCount[k].take;
+                item["sell"]=market->commodityRuleCount[k].give;
+            }
+            if (const auto* port = dynamic_cast<const Port*>(c); port && port_product(k)) {
+                const auto& rule = port->commodityRuleCount[k];
+                item["trade"] = rule.take == rule.give ? 0 : rule.take ? 1 : 2;
+                item["can_import"] = world->tradeRule[k].take;
+                item["can_export"] = world->tradeRule[k].give;
+                if (k == STUFF_HIVOLT) item["name"] = "Grid power";
+            }
+            stock.append(item);
+        }
+        if (const auto* industry = dynamic_cast<const RiverIndustry*>(c))
+            d["status"] = gd(industry->status());
+        if (const auto* rocket = dynamic_cast<const RocketPad*>(c))
+            d["rocket_ready"] = rocket->stage == RocketPad::AWAITING;
+        d["property"]=world->evolution.propertyPrice(point(tile));
+        if(c) {
+            Mps inv,prod;
+            c->report(inv,false);
+            c->report(prod,true);
+            PackedStringArray a,b,notes;
+            for(const auto& line:inv.lines) a.append(gd(line));
+            for(const auto& line:prod.lines) b.append(gd(line));
+            d["inventory_lines"]=a;
+            d["production_lines"]=b;
+            if(home && home->local_population>0) {
+                if(!(home->flags&FLAG_FED)) notes.append("Food shortage");
+                if(!(home->flags&FLAG_EMPLOYED)) notes.append("Residents need jobs");
+                if(!home->hasElectricity()) notes.append("No electricity delivered");
+            }
+            for(int k=STUFF_INIT;k<STUFF_COUNT && notes.size()<3;k++) {
+                int need=(c->commodityMaxCons[k]+99)/100, out=(c->commodityMaxProd[k]+99)/100;
+                int cap=group->commodityRuleCount[k].maxload;
+                auto name=Construction::getStuffName(static_cast<Commodity>(k));
+                if(need>0&&c->commodityCount[k]<need) notes.append(gd(std::string("Needs ")+name));
+                else if(out>0&&cap>0&&c->commodityCount[k]>cap-out) notes.append(gd(std::string(name)+" output backed up"));
+            }
+            d["notes"]=notes;
+        }
+        d["stock"] = stock;
+        return d;
+    }
+
+    // Each render record stores foot X/Y, resource index, frame, pixel offsets,
+    // lighting flags and render kind. Terrain precedes depth-sorted objects.
+    PackedInt32Array scene_cells(Rect2i region) const {
+        PackedInt32Array out;
+        if(!world) return out;
+        const int n=world->map.len();
+        const auto area=region.intersection({0,0,n,n});
+        out.reserve(area.size.x*area.size.y*6);
+        for(int y=area.position.y;y<area.get_end().y;++y)
+        for(int x=area.position.x;x<area.get_end().x;++x) {
+            const MapPoint p(x,y);
+            const auto* t=world->map(p);
+            const auto* c=t->reportingConstruction;
+            int kind=t->group, span=1, flags=0, mask=0;
+            if(c) {
+                kind=c->point==p?c->constructionGroup->group:GROUP_USED;
+                span=c->constructionGroup->size;
+                if(auto* home=dynamic_cast<const Residence*>(c)) {
+                    if(kind!=GROUP_USED && home->housingForm) kind=home->housingAppearance().group;
+                    flags=home->hasElectricity();
+                } else flags=c->commodityCount[STUFF_LOVOLT]>0;
+                if(kind==GROUP_AMUSEMENT_PARK && c->point==p)
+                    mask=static_cast<const CityBusiness*>(c)->operating?1:0;
+                if(kind==GROUP_CITY_PARK) mask=static_cast<const Parkland*>(c)->tileStyle();
+                if(auto* civic=dynamic_cast<const CivicLandmark*>(c); civic && c->point==p){
+                    if(civic->modern&&kind==GROUP_CITY_HALL) kind=207;
+                    if(civic->ruined) kind=GROUP_BURNT;
+                    if(civic->unrestFire) flags|=16;
+                    if(civic->protesting()) flags|=32;
+                }
+                if(t->is_transport()) for(auto q:{p.e(),p.s(),p.w(),p.n()}) {
+                    if(world->map.is_inside(q)&&world->map(q)->is_transport())
+                        mask|=q.x>x?1:q.y>y?2:q.x<x?4:8;
+                }
+            }
+            int id=y*n+x;
+            if(world->transit.viaducts.count(id)) flags|=2;
+            if(world->transit.tunnels.count(id)) flags|=4;
+            if(world->overheadPowerLines.count(id)) flags|=8;
+            out.insert(out.end(),{x,y,int(t->group),kind,span,flags,mask});
+        }
+        return out;
+    }
+
+    PackedInt32Array render_tiles(Rect2i region, bool hide_buildings, int layer) {
+        PackedInt32Array result;
+        if (!world) return result;
+        const int n = world->map.len();
+        const auto bounds = region.intersection({0, 0, n, n});
+        using Record = std::array<int, 8>;
+        std::vector<Record> base, objects;
+        base.reserve(bounds.size.x * bounds.size.y);
+        objects.reserve(base.capacity() / 2);
+        const auto* green = ResourceGroup::resMap.at("Green");
+        for (int y = bounds.position.y; y < bounds.get_end().y; ++y) {
+            for (int x = bounds.position.x; x < bounds.get_end().x; ++x) {
+                const auto& t = *world->map({x, y});
+                const auto* ground = t.getTileResourceGroup();
+                const bool tree = t.group == GROUP_TREE || t.group == GROUP_TREE2 || t.group == GROUP_TREE3;
+                const auto* c = t.construction;
+                const auto* site = t.reportingConstruction;
+                const bool grass_pad = site && (site->constructionGroup->group == GROUP_AIRPORT ||
+                    site->constructionGroup->group == GROUP_RACING_CIRCUIT ||
+                    site->constructionGroup->group == GROUP_LARGE_WAREHOUSE ||
+                    site->constructionGroup->group == GROUP_WINDMILL ||
+                    site->constructionGroup->group == GROUP_AMUSEMENT_PARK);
+                const auto* floor = tree || grass_pad || !ground ? green : ground;
+                base.push_back({x, y, resource_id(floor), floor == green ? 0 : t.type, 0, 0, 0, 0});
+                if (tree && !site && !hide_buildings)
+                    objects.push_back({x, y, resource_id(ground), t.type, 0, 0, 0, 1});
+
+                const int index = y * n + x;
+                if (world->overheadPowerLines.count(index))
+                    objects.push_back({x, y, resource_id(ResourceGroup::resMap.at("PowerLine")), 0, 0, 0, 0, 1});
+                auto transit_track = [&](const std::set<int>& cells, int kind) {
+                    if (!cells.count(index)) return;
+                    const int neighbours = (x + 1 < n && cells.count(index + 1) ? 1 : 0) |
+                        (y + 1 < n && cells.count(index + n) ? 2 : 0) |
+                        (x > 0 && cells.count(index - 1) ? 4 : 0) |
+                        (y > 0 && cells.count(index - n) ? 8 : 0);
+                    objects.push_back({x, y, -1, neighbours, 0, 0, kind, 4});
+                };
+                if (layer == 2) transit_track(world->transit.tunnels, 2);
+                transit_track(world->transit.viaducts, 3);
+                if (!t.framesptr) continue;
+                if (hide_buildings && c && c->constructionGroup->size > 1) continue;
+                const auto* home = dynamic_cast<const Residence*>(c);
+                const bool powered = home ? home->hasElectricity() : c && c->commodityCount[STUFF_LOVOLT] > 0;
+                const bool occupied = !home || home->local_population > 0;
+                const int flags = (powered ? 1 : 0) | (occupied ? 2 : 0);
+                const int size = c ? c->constructionGroup->size : 1;
+                for (const auto& f : *t.framesptr) {
+                    if (f.frame < 0 || !f.resourceGroup || f.resourceGroup->graphicsInfoVector.empty()) continue;
+                    const auto id = resource_id(f.resourceGroup);
+                    if (id < 0) continue;
+                    const bool is_main = c && &f == &*c->frameIt;
+                    int animation = 1;
+                    if (is_main && c->constructionGroup->group == GROUP_AMUSEMENT_PARK)
+                        animation = static_cast<const CityBusiness*>(c)->operating ? 3 : 2;
+                    if (is_main && c->constructionGroup->group == GROUP_FOOTBALL &&
+                        static_cast<const Cricket*>(c)->matchInProgress) animation = 5;
+                    const int offset = f.resourceGroup->is_vehicle ? 0 : size - 1;
+                    const int frame = f.frame % static_cast<int>(f.resourceGroup->graphicsInfoVector.size());
+                    objects.push_back({x + offset, y + offset, id, frame, f.move_x, f.move_y, flags, animation});
+                }
+            }
+        }
+        auto actor = [&](const std::string& asset, MapPoint a, MapPoint b, float fraction, int height, int flags,
+                         int frame_offset = -1, int lane = 0, int kind = 6) {
+            const auto it = extra_art.find(asset);
+            if (it == extra_art.end() || !bounds.has_point({a.x, a.y})) return;
+            const int dx = b.x - a.x, dy = b.y - a.y;
+            const int direction = dx > 0 ? 0 : dy > 0 ? 1 : dx < 0 ? 2 : 3;
+            const int frame = frame_offset < 0 ? direction : direction * 4 + frame_offset;
+            objects.push_back({a.x, a.y, it->second, frame,
+                static_cast<int>(std::lround(fraction * (dx - dy) * 64)) + lane,
+                static_cast<int>(std::lround(fraction * (dx + dy) * 32)) - height,
+                flags, kind});
+        };
+        const auto& civic = world->civic;
+        const auto& evolution = world->evolution;
+        const auto* fire = ResourceGroup::resMap.at("Fire");
+        for (const auto& call : civic.incidents) {
+            const int x = call.target % n, y = call.target / n;
+            if (call.kind != CivicServices::FIRE_CALL || call.severity <= 0 ||
+                !bounds.has_point({x, y}) || fire->graphicsInfoVector.empty()) continue;
+            auto* building = world->map({x, y})->construction;
+            if (!building || building->constructionGroup->group == GROUP_FIRE) continue;
+            const int edge = building->constructionGroup->size - 1;
+            objects.push_back({x + edge, y, resource_id(fire), evolution.visualTime / 100, 0, 0,
+                std::clamp(56 + call.severity * 4, 56, 255), 7});
+        }
+        for (const auto& unit : civic.units) {
+            if (unit.path.empty() || unit.step >= static_cast<int>(unit.path.size())) continue;
+            const int here = unit.path[unit.step];
+            const int next = unit.path[std::min(unit.step + 1, static_cast<int>(unit.path.size() - 1))];
+            const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, unit.home);
+            const auto target = std::find_if(civic.incidents.begin(), civic.incidents.end(),
+                [&](const auto& call) { return call.id == unit.call; });
+            const int cost = civic.terrainCost(*world, next, unit.home,
+                unit.returning ? unit.home : (target == civic.incidents.end() ? next : target->target));
+            const float fraction = here == next ? 0.0f : std::clamp(unit.credit / float(std::max(cost, 1)), 0.0f, 1.0f);
+            const bool spray = unit.kind == CivicServices::FIRE_CALL && !unit.returning && here == next;
+            const char* asset = unit.kind == CivicServices::FIRE_CALL ? (motor ? "Actor/firetruck" : "Actor/pumpwagon") :
+                !motor ? "Actor/carriage" : unit.kind == CivicServices::MEDICAL_CALL ? "Actor/ambulance" : "Actor/policecar";
+            actor(asset, {here % n, here / n}, {next % n, next / n}, fraction, 0, (motor ? 1 : 0) | (spray ? 2 : 0));
+        }
+        refresh_streets(bounds);
+        for (const auto& traveler : street_actors) {
+            const auto a = traveler.path[traveler.step], b = traveler.path[traveler.step + 1];
+            const float progress = static_cast<float>(traveler.progress);
+            const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, traveler.appearance);
+            if (traveler.vehicle) {
+                const char* art = motor ? "Actor/car" : traveler.appearance % 2 ? "Actor/carriage" : "Actor/horse-walk";
+                actor(art, a, b, progress, 0, 0);
+            } else {
+                const char* art = traveler.appearance % 2 ? "Actor/pedestrian" : "Actor/woman";
+                actor(art, a, b, progress, 0, 0, static_cast<int>(progress * 8) % 4, 23);
+            }
+        }
+        int route_index = 0;
+        for (const auto& route : world->transit.routes) {
+            ++route_index;
+            if (route.path.size() < 2 || (route.mode == TransitSystem::METRO && layer != 2)) continue;
+            const int length = static_cast<int>(route.path.size()) - 1;
+            float progress = std::fmod(evolution.visualTime / (route.mode == TransitSystem::BUS ? 650.f : 420.f)
+                                       + route_index * 4.f, 2.f * length);
+            const bool reverse = progress > length;
+            if (reverse) progress = 2.f * length - progress;
+            const int step = std::min(length - 1, static_cast<int>(progress));
+            const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, route_index * 37);
+            const char* asset = route.mode != TransitSystem::BUS ? "Actor/train" : motor ? "Actor/bus" : "Actor/carriage";
+            actor(asset, route.path[step + reverse], route.path[step + !reverse],
+                reverse ? 1.f - (progress - step) : (progress - step), route.mode == TransitSystem::ELEVATED ? 42 : 0, 0);
+        }
+        refresh_river_routes();
+        for (const auto& boat : river_boats) {
+            if (boat.group) {
+                const auto* dock = world->map(boat.dock)->construction;
+                if (!dock || dock->isDead() || dock->constructionGroup->group != boat.group) continue;
+            }
+            const int segments = int(boat.path.size()) - 1;
+            const int travel = segments * boat.tile_ms;
+            const int leg = travel + boat.stop_ms;
+            const int time = (evolution.visualTime + boat.offset) % (2 * leg);
+            const bool outbound = time < leg;
+            const float index = std::min(float(segments), (time % leg) / float(boat.tile_ms));
+            const int segment = std::min(segments - 1, int(index));
+            const auto first = boat.path[outbound ? segment : segments - segment];
+            const auto second = boat.path[outbound ? segment + 1 : segments - segment - 1];
+            const float fraction = index - segment;
+            if (!world->map(first)->is_river() || !world->map(second)->is_river() ||
+                world->map(fraction < 0.5f ? first : second)->is_transport()) continue;
+            actor(boat.asset, first, second, fraction, 0, boat.width, -1, 0, 8);
+        }
+        std::stable_sort(objects.begin(), objects.end(), [](const Record& a, const Record& b) {
+            return std::pair(a[0] + a[1], a[0]) < std::pair(b[0] + b[1], b[0]);
+        });
+        result.resize((base.size() + objects.size()) * 8);
+        auto* out = result.ptrw();
+        for (const auto& record : base) out = std::copy(record.begin(), record.end(), out);
+        for (const auto& record : objects) out = std::copy(record.begin(), record.end(), out);
+        return result;
+    }
+
+    int resident_count() const {
+        int housed = 0;
+        if (world) for (auto* building : world->map.constructions) {
+            if (GROUP_IS_RESIDENCE(building->constructionGroup->group))
+                housed += static_cast<const Residence*>(building)->local_population;
+        }
+        return housed;
+    }
+
+    PackedByteArray minimap() const { return map_overlay(0); }
+    PackedByteArray map_overlay(int mode) const {
+        PackedByteArray result;
+        if (!world) return result;
+        const int n = world->map.len();
+        result.resize(n * n * 3);
+        auto* pixels = result.ptrw();
+        for (const auto& tile : world->map) {
+            const auto* group = tile.reportingConstruction ? tile.reportingConstruction->constructionGroup : tile.getTileConstructionGroup();
+            int color = group->group == GROUP_WATER ? 0x30719a : GROUP_IS_BARE(group->group) ? 0x557249 :
+                tile.is_transport() ? 0x9d9290 : GROUP_IS_RESIDENCE(group->group) ? 0xe2b26e : 0xb3c2a1;
+            const auto* c=tile.reportingConstruction;
+            auto* home=dynamic_cast<const Residence*>(c);
+            if(mode && group->group!=GROUP_WATER){
+                color=tile.is_transport()?0x817b70:0x35463c;
+                auto coverage=[](bool on){return on?0x80ba69:0xc46146;};
+                if(mode==1 && home) color=coverage(home->flags&FLAG_FED);
+                if(mode==2 && home) color=coverage(home->flags&FLAG_EMPLOYED);
+                if(mode==3 && c) color=coverage(home?home->hasElectricity():c->commodityCount[STUFF_LOVOLT]>0);
+                if(mode>=4&&mode<=6) color=coverage(tile.flags&(mode==4?FLAG_FIRE_COVER:mode==5?FLAG_CRICKET_COVER:FLAG_HEALTH_COVER));
+                if(mode==7) if(const auto* transport=dynamic_cast<const Transport*>(c)){
+                    int peak=*std::max_element(transport->trafficCount.begin(),transport->trafficCount.end());
+                    color=peak>500?0xd95a40:peak>100?0xd3aa56:peak>0?0x8fa957:0x82939a;
+                }
+                if(mode==8) color=tile.pollution>80?0xb94736:tile.pollution>30?0xd59543:tile.pollution>0?0xb7b768:0x52865c;
+                if(mode==9 && world->coal_survey_done && tile.coal_reserve) color=0xc6b299;
+            }
+            const int address = (tile.point.y * n + tile.point.x) * 3;
+            pixels[address] = color >> 16;
+            pixels[address + 1] = color >> 8;
+            pixels[address + 2] = color;
+        }
+        return result;
+    }
+
+    void set_policy(const String& key, int value) {
+        if (!world) return;
+        auto& e = world->evolution;
+        auto& c = world->civic;
+        if (key == "pedestrians") e.pedestrians = value != 0;
+        else if (key == "traffic") street_traffic = value != 0;
+        else if (key == "sky") e.skyMode = std::clamp(value, 0, 2);
+        else if (key == "weather") e.weatherMode = std::clamp(value, 0, 5);
+        else if (key == "mayor") {
+            if (!value && e.fullAutonomy) e.setFullAutonomy(*world, false);
+            e.mayorMode = value ? 2 : 0;
+        } else if (key == "autonomy") e.setFullAutonomy(*world, value != 0);
+        else if (key == "mayor_budget") e.mayorBudget = std::clamp(value, 5000, 2000000);
+        else if (key == "mayor_scope_city") e.setMayorScopeCity();
+        else if (key == "mayor_district" && value >= 0 && value < static_cast<int>(e.districts.size())) e.setMayorScopeDistrict(value);
+        else if (key == "mayor_pace") e.mayorPace = std::clamp(value, 1, 3);
+        else if (key == "mayor_roads") e.mayorRoads = value != 0;
+        else if (key == "mayor_parks") e.mayorParks = value != 0;
+        else if (key == "mayor_services") e.mayorServices = value != 0;
+        else if (key == "plan_action") {
+            if (value == 0) e.approvePlan(*world);
+            else if (value == 1) e.rejectPlan(*world);
+            else if (value == 2 && e.planState == CityEvolution::PLAN_PROPOSED) e.changePlanFocus(*world);
+        } else if (key == "plan_budget") e.adjustPlanBudget(*world, value);
+        else if (key == "plan_auto") {
+            e.planAuto = value != 0;
+            if (e.planAuto && e.planState == CityEvolution::PLAN_PROPOSED) e.approvePlan(*world);
+        } else if (key.rfind("fare_",0)==0 && key.length() == 6) {
+            const int index = int(key[5])-48;
+            if (index >= 0 && index < 4) world->transit.fares[index] = std::clamp(value, 0, TransitSystem::MaxFare);
+        } else if (key == "auto_tax") c.autoTax = value != 0;
+        else if (key == "auto_budget") {
+            c.autoBudget = value != 0;
+            if (c.autoBudget) c.adjustFunding(*world, true);
+        } else if (key == "tax") {
+            c.autoTax = false;
+            world->money_rates.income_tax = std::clamp(value, 0, e.incomeTaxLimit);
+        } else if (key.rfind("fund_",0)==0 && key.length() == 6) {
+            const int index = int(key[5])-48;
+            if (index < 0 || index >= 4) return;
+            c.autoBudget = false;
+            c.budget[index] = std::clamp(value, 0, 200);
+        }
+    }
+
+    void set_mayor_zone(Vector2i a, Vector2i b) {
+        if (world) world->evolution.setMayorScopeZone(*world, a.x, a.y, b.x, b.y);
+    }
+
+    void set_focus(Vector2i tile) {
+        if (world && world->map.is_inside(point(tile))) world->map.recentPoint = point(tile);
+    }
+
+    void rename_city(const String& name) {
+        if (world) world->evolution.renameCity(utf8(name));
+    }
+
+    Array districts() const {
+        Array result;
+        if (!world) return result;
+        const auto& evolution = world->evolution;
+        for (int i = 0; i < static_cast<int>(evolution.districts.size()); ++i) {
+            const auto& district = evolution.districts[i];
+            Dictionary entry;
+            entry["name"] = gd(district.name);
+            entry["type"] = district.type;
+            entry["start"] = Vector2i(district.x0, district.y0);
+            entry["end"] = Vector2i(district.x1, district.y1);
+            entry["description"] = gd(evolution.describeDistrict(i));
+            result.append(entry);
+        }
+        return result;
+    }
+
+    bool add_district(int type, Vector2i a, Vector2i b, const String& name) {
+        return world && world->evolution.addDistrict(*world, type, a.x, a.y, b.x, b.y, utf8(name));
+    }
+
+    void edit_district(int index, int type, const String& name) {
+        if (!world) return;
+        if (type == 0) world->evolution.removeDistrict(index);
+        else {
+            world->evolution.renameDistrict(index, utf8(name));
+            world->evolution.retypeDistrict(*world, index, type);
+        }
+    }
+
+    PackedStringArray plan_lines() const {
+        PackedStringArray result;
+        if (world) for (const auto& line : world->evolution.planLines(*world)) result.append(gd(line));
+        return result;
+    }
+
+    Array cabinet() const {
+        Array rows;
+        if(world) for(const auto& report:world->evolution.advisorReports(*world)){
+            Dictionary item;
+            item["office"]=report.office;
+            item["name"]=report.name;
+            item["headline"]=report.headline;
+            item["guidance"]=report.recommendation;
+            rows.append(item);
+        }
+        return rows;
+    }
+    Array advice() const {
+        Array result;
+        if (world) for (const auto& advice : world->evolution.advise(*world)) {
+            Dictionary entry;
+            entry["title"] = gd(advice.title);
+            entry["text"] = gd(advice.text);
+            Array locations;
+            for (const auto& p : advice.locations) locations.append(Vector2i(p.x, p.y));
+            entry["locations"] = locations;
+            result.append(entry);
+        }
+        return result;
+    }
+
+    Dictionary workforce() const {
+        Dictionary data;
+        if (!world) return data;
+        const auto& e = world->evolution;
+        data["technicians"] = e.technicians;
+        data["engineers"] = e.engineers;
+        data["technicians_needed"] = e.techNeed;
+        data["engineers_needed"] = e.engNeed;
+        data["technicians_trained"] = e.techTrainedMonth;
+        data["engineers_trained"] = e.engTrainedMonth;
+        data["workers_lost"] = e.skilledLeftMonth;
+        data["factories"] = e.lightFactories + e.heavyFactories;
+        data["campuses"] = e.campuses;
+        data["factory_speed"] = e.industrySpeed() / 10.0;
+        data["campus_speed"] = e.campusSpeed() / 10.0;
+        data["schools_working"] = e.schoolsWorking;
+        data["universities_working"] = e.universitiesWorking;
+        return data;
+    }
+
+    String park_check(Vector2i a, Vector2i b) const {
+        if (!world) return "Open a city first.";
+        const auto first = a.min(b), last = a.max(b);
+        if (!world->map.is_visible(point(first)) || !world->map.is_visible(point(last)))
+            return "Keep the park inside the city map.";
+        const long long area = 1LL * (last.x - first.x + 1) * (last.y - first.y + 1);
+        Message::ptr reason;
+        if (!cityParkGroup.can_build(*world, reason) ||
+            world->total_money < area * cityParkGroup.getCosts(*world))
+            return "The treasury cannot cover this park. Try a smaller area.";
+        for (int y = first.y; y <= last.y; ++y)
+            for (int x = first.x; x <= last.x; ++x)
+                if (!cityParkGroup.can_build_here(*world, {x, y}, reason))
+                    return "Parks need clear land. Buildings and water block placement.";
+        return {};
+    }
+
+    String build_park(Vector2i a, Vector2i b) {
+        const auto error = park_check(a, b);
+        if (!error.empty()) return error;
+        const auto first = a.min(b), last = a.max(b);
+        const auto center = (first + last) / 2;
+        try {
+            for (int y = first.y; y <= last.y; ++y) {
+                for (int x = first.x; x <= last.x; ++x) {
+                    const MapPoint tile{x, y};
+                    world->buildConstruction(cityParkGroup, tile);
+                    const int style = x == center.x && y == center.y ? 4
+                        : x == center.x ? 1 : y == center.y ? 2 : 0;
+                    static_cast<Parkland*>(world->map(tile)->reportingConstruction)->setParkTile(style);
+                }
+            }
+        } catch (const Message::Exception& e) {
+            return message_text(e.getMessage());
+        } catch (const std::exception& e) {
+            return String(e.what());
+        }
+        return {};
+    }
+
+    Dictionary survey_info(int group) const {
+        Dictionary info;
+        if (!world || (group != GROUP_COALMINE && !isDepositIndustry(group))) return info;
+        const bool coal = group == GROUP_COALMINE;
+        const bool done = coal ? bool(world->coal_survey_done) : depositSurveyDone(*world, group);
+        const int cost = coal ? 1000000 : depositSurveyCost(group);
+        info["done"] = done;
+        info["cost"] = cost;
+        info["funded"] = coal || world->total_money >= cost;
+        const auto* spec = tool_group(group);
+        info["qualified"] = spec && world->tech_level >= spec->tech;
+        return info;
+    }
+
+    String buy_survey(int group) {
+        const auto info = survey_info(group);
+        if (info.is_empty()) return "Choose a mineral survey.";
+        if (bool(info["done"])) return {};
+        if (!bool(info["qualified"])) return "Raise your technology level to unlock this survey.";
+        if (!bool(info["funded"])) return "The city does not have enough cash for this survey.";
+        try {
+            if (group == GROUP_COALMINE) world->do_coal_survey();
+            else surveyDeposit(*world, group);
+        } catch (const Message::Exception& e) {
+            return message_text(e.getMessage());
+        } catch (const std::exception& e) {
+            return String(e.what());
+        }
+        return {};
+    }
+
+    PackedInt32Array deposit_tiles(Rect2i region, int group) const {
+        PackedInt32Array result;
+        const auto info = survey_info(group);
+        if (info.is_empty() || !bool(info["done"])) return result;
+        const int n = world->map.len();
+        const auto bounds = region.intersection({1, 1, n - 2, n - 2});
+        for (int y = bounds.position.y; y < bounds.get_end().y; ++y) {
+            for (int x = bounds.position.x; x < bounds.get_end().x; ++x) {
+                const MapPoint tile{x, y};
+                const int amount = group == GROUP_COALMINE ? world->map(tile)->coal_reserve
+                    : int(hasResourceDeposit(*world, tile, group));
+                if (amount <= 0) continue;
+                result.append(x);
+                result.append(y);
+                result.append(group != GROUP_COALMINE || amount >= COAL_RESERVE_SIZE / 2);
+            }
+        }
+        return result;
+    }
+
+    bool launch_rocket(Vector2i tile) {
+        auto* rocket = dynamic_cast<RocketPad*>(at(tile));
+        if (!rocket || rocket->stage != RocketPad::AWAITING) return false;
+        rocket->launch_rocket();
+        return true;
+    }
+
+    Array port_history(Vector2i tile, int months) const {
+        Array result;
+        const auto* port = dynamic_cast<const Port*>(at(tile));
+        if (!port) return result;
+        const int end = (world->total_time + 1) / NUMOF_DAYS_IN_MONTH;
+        const int start = std::max(0, end - std::clamp(months, 1, Port::historyMonths));
+        for (auto it = port->tradeHistory.begin(); it != port->tradeHistory.end(); ++it) {
+            if (it->month < start || it->month >= end) continue;
+            Dictionary row;
+            row["month"] = it->month;
+            row["imports"] = it->imports;
+            row["exports_cents"] = it->exportCents;
+            PackedInt32Array imported, exported;
+            for (int k = STUFF_INIT; k < STUFF_COUNT; ++k) {
+                imported.append(it->imported[k]);
+                exported.append(it->exported[k]);
+            }
+            row["imported"] = imported;
+            row["exported"] = exported;
+            result.append(row);
+        }
+        return result;
+    }
+
+    bool port_trade(Vector2i tile, int commodity, int mode) {
+        auto* port = dynamic_cast<Port*>(at(tile));
+        if (!port || !port_product(commodity) || mode < 0 || mode > 2) return false;
+        auto& rule = port->commodityRuleCount[commodity];
+        rule.take = mode == 1;
+        rule.give = mode == 2;
+        return true;
+    }
+};
+} // namespace godot
+
+#ifdef _WIN32
+#define CE_EXPORT __declspec(dllexport)
+#else
+#define CE_EXPORT __attribute__((visibility("default")))
+#endif
+extern "C" CE_EXPORT GDExtensionBool city_evolution_library_init(GDExtensionInterfaceGetProcAddress proc,
+    GDExtensionClassLibraryPtr library,GDExtensionInitialization* init) {
+    api=proc;lib=library;
+    init->minimum_initialization_level=GDEXTENSION_INITIALIZATION_SCENE;
+    init->initialize=[](void*,GDExtensionInitializationLevel level){
+        if(level!=GDEXTENSION_INITIALIZATION_SCENE)return;
+        Name cls("CityEvolutionEngine"),base("RefCounted");
+        GDExtensionClassCreationInfo4 info{};
+        info.is_exposed=true;
+        info.create_instance_func=[](void*,GDExtensionBool){
+            Name parent("RefCounted"),type("CityEvolutionEngine");
+            auto obj=PROC(ClassdbConstructObject,"classdb_construct_object")(&parent);
+            PROC(ObjectSetInstance,"object_set_instance")(obj,&type,new CityEvolutionEngine());
+            return obj;
+        };
+        info.free_instance_func=[](void*,void* ptr){delete static_cast<CityEvolutionEngine*>(ptr);};
+        PROC(ClassdbRegisterExtensionClass4,"classdb_register_extension_class4")(lib,&cls,&base,&info);
+        CityEvolutionEngine::_bind_methods();
+    };
+    init->deinitialize=[](void*,GDExtensionInitializationLevel level){
+        if(level!=GDEXTENSION_INITIALIZATION_SCENE)return;
+        Name cls("CityEvolutionEngine");
+        PROC(ClassdbUnregisterExtensionClass,"classdb_unregister_extension_class")(lib,&cls);
+    };
+    return true;
+}

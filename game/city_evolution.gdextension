@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "city_evolution_library_init"
+compatibility_minimum = "4.5"
+reloadable = false
+
+[libraries]
+linux.x86_64 = "res://bin/city_bridge.so"
+windows.x86_64 = "res://bin/city_bridge.dll"
