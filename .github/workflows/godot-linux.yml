@@ -15,7 +15,10 @@ permissions:
 jobs:
   linux-appimage:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     env:
       GODOT_VERSION: "4.8"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -35,8 +38,8 @@ jobs:
           mkdir -p game/bin
           ccache --max-size 400M
           cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
-          cmake --build build --target city_bridge --parallel 3
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache 2>&1 | tee "$RUNNER_TEMP/native-configure.log"
+          cmake --build build --target city_bridge --parallel 2 2>&1 | tee "$RUNNER_TEMP/native-build.log"
           test -s game/bin/city_bridge.so
           ldd game/bin/city_bridge.so
           ccache --show-stats
@@ -64,7 +67,7 @@ jobs:
           ln -s "$HOME/.local/share/godot/export_templates" "$XDG_DATA_HOME/godot/export_templates"
           "$GODOT_EXE" --headless --path game --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/import.log"; then exit 1; fi
-          for test in click_check parity_test integration hud_test scenarios_test; do
+          for test in click_check parity_test civic_test integration hud_test scenarios_test; do
             timeout 180 "$GODOT_EXE" --headless --path game -s "$test.gd" 2>&1 | tee "$RUNNER_TEMP/$test.log"
             grep -q '^PASS' "$RUNNER_TEMP/$test.log"
             if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/$test.log"; then exit 1; fi
@@ -83,7 +86,7 @@ jobs:
           curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool.AppImage"
           curl --fail --location --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$RUNNER_TEMP/runtime-x86_64"
           chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
-          image="linux-release/CityEvolution-38.3-Godot3D-Alpha4-Linux-x86_64.AppImage"
+          image="linux-release/CityEvolution-38.3-Godot3D-Alpha5-Linux-x86_64.AppImage"
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool.AppImage" --no-appstream --runtime-file "$RUNNER_TEMP/runtime-x86_64" "$RUNNER_TEMP/CityEvolution3D.AppDir" "$image"
           chmod +x "$image"
           test -s "$image"
@@ -99,6 +102,14 @@ jobs:
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-38.3-Godot3D-Alpha4-Linux-AppImage
+          name: CityEvolution-38.3-Godot3D-Alpha5-Linux-AppImage
           path: linux-release/
           if-no-files-found: error
+
+      - name: Upload Linux diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Linux-build-diagnostics
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: ignore

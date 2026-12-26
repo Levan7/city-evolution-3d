@@ -75,6 +75,11 @@ void fragment(){
 		if(pigment.a>0.25 && pigment.a<0.29) retention=0.29;
 		tint=mix(tint,vec3(0.76,0.80,0.78),cover*retention);
 	}
+	if(pigment.a>0.10 && pigment.a<0.14) {
+		float wave=sin(wp.x*13.0+wp.z*6.0+TIME*1.8)*sin(wp.z*17.0-wp.x*5.0-TIME*1.3);
+		float ripple=pow(max(0.,wave),6.);
+		tint=mix(vec3(0.19,0.36,0.57),vec3(0.45,0.64,0.74),0.27+0.42*ripple);
+	}
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
 	if (!OUTPUT_IS_SRGB) { tint=pow(tint,vec3(2.2)); }
 	ALBEDO=tint;
@@ -92,7 +97,8 @@ func paint(c:int) -> Color:
 	if not palette.has(c):
 		var col := Color.hex((c<<8)|255)
 		if c == GLASS: col.a = 0.55
-		elif c in [0x3c66a5,0x52565b,0x6c6156]: col.a = 0.22
+		elif c == 0x3c66a5: col.a = 0.12
+		elif c in [0x52565b,0x6c6156]: col.a = 0.22
 		elif c in [0x577139,0x85a352,0x88ac59,0x87a957,0x84a854,0x91b15e,0x709939]: col.a=0.93
 		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,0x334631,0x42593a,0x577049,0x66774b]: col.a=0.16
 		elif c in [0x9f8a62,0x846346,0x6c5038,PATH]: col.a=0.27
@@ -701,7 +707,15 @@ func moving_model(id:int,gait:int):
 	if id in [309,310,311]: box(0,0,0.175,0.078,0.04,0.018,0xc74b35 if id==309 else 0x3e7db1)
 
 func effect_model(id:int,v:int):
-	if id==406:
+	if id==407:
+		# Moving mill mechanism: the spoke geometry rotates only while producing.
+		var saved:=painting
+		painting=Transform3D(Basis(Vector3.BACK,v*TAU/16),Vector3(0,0.095,0))
+		for j in 8:
+			painting=Transform3D(Basis(Vector3.BACK,v*TAU/16+j*TAU/8),Vector3(0,0.095,0))
+			box(0,0,0,0.017,0.035,0.23,OAK)
+		painting=saved
+	elif id==406:
 		# Woodcutter, moving forearm and hat.
 		for j in [-1,1]: box(0,0.009*j,0,0.013,0.012,0.055,0x403527)
 		round_part(0,0,0.049,0.018,0.021,0.047,IVORY,7)
@@ -755,7 +769,6 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 	if id in [0,42,21]:
 		var col:int=[0x88ac59,0x87a957,0x84a854,0x91b15e][variant%4]
 		box(0,0,-0.24,1.001,1.001,0.192 if id==21 else 0.24,0x3c66a5 if id==21 else (0xd9b87e if id==42 else col))
-		if id==21 and variant==1: box(0,0,-0.047,0.36,0.024,0.002,0x7292bb)
 	elif id==14: forestry(variant%3)
 	elif id==5: farm(variant%3)
 	elif id in [43,44,45]:

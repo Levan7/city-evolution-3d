@@ -16,6 +16,7 @@
 #include <ctime>
 #include <cstdlib>
 #include <map>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -148,11 +149,11 @@ class CityEvolutionEngine : public RefCounted {
             const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, traveler.appearance);
             const auto here=traveler.path[traveler.step];
             const double congestion=traveler.vehicle?1.0+std::min(1.0,world->transit.roadTripsAt(here,world->map.len())/6000.0):1.0;
-            const double next=traveler.progress+elapsed / ((traveler.vehicle ? (motor ? 2800.0 : 3600.0) : 5200.0)*congestion);
+            const double next=traveler.progress+elapsed / ((traveler.vehicle ? (motor ? 1150.0 : 1700.0) : 2700.0)*congestion);
             if (next < 1.0) { traveler.progress=next; continue; }
             if (traveler.vehicle && traveler.step+2<int(traveler.path.size()) &&
                 reserved(traveler.path[traveler.step+2], &traveler)) {
-                traveler.progress=0.98;
+                traveler.progress=0.94;
                 traveler.wait+=elapsed;
                 // Clear an irrecoverable visual jam, without altering simulation.
                 if(traveler.wait>=15000) traveler.step=int(traveler.path.size())-1;
@@ -188,6 +189,20 @@ class CityEvolutionEngine : public RefCounted {
             if (route.size() < 2) continue;
             if(vehicle && (reserved(position,nullptr)||reserved(route.front(),nullptr))) continue;
             route.insert(route.begin(), position);
+            // Opposing travelers on a one-tile road otherwise reserve each
+            // other's next tile indefinitely. Avoid spawning a conflicting
+            // route, while allowing followers in the same direction.
+            if(vehicle) {
+                bool opposing=false;
+                for(const auto& other:street_actors) if(other.vehicle) {
+                    for(size_t a=1;a<route.size() && !opposing;++a)
+                        for(size_t b=other.step+1;b<other.path.size();++b)
+                            if(route[a-1]==other.path[b] && route[a]==other.path[b-1]) {
+                                opposing=true;break;
+                            }
+                }
+                if(opposing) continue;
+            }
             street_actors.push_back({std::move(route), 0.0, 0, seed, vehicle});
         }
     }
@@ -222,6 +237,7 @@ public:
         ClassDB::bind<&CityEvolutionEngine::inspect_tile>("inspect_tile", &CityEvolutionEngine::inspect_tile);
         ClassDB::bind<&CityEvolutionEngine::render_tiles>("render_tiles", &CityEvolutionEngine::render_tiles);
         ClassDB::bind<&CityEvolutionEngine::map_overlay>("map_overlay", &CityEvolutionEngine::map_overlay);
+        ClassDB::bind<&CityEvolutionEngine::analysis_overlay>("analysis_overlay", &CityEvolutionEngine::analysis_overlay);
         ClassDB::bind<&CityEvolutionEngine::minimap>("minimap", &CityEvolutionEngine::minimap);
         ClassDB::bind<&CityEvolutionEngine::resident_count>("resident_count", &CityEvolutionEngine::resident_count);
         ClassDB::bind<&CityEvolutionEngine::set_policy>("set_policy", &CityEvolutionEngine::set_policy);
@@ -491,6 +507,59 @@ public:
         d["last_vote"] = e.lastVote;
         d["next_election"] = e.nextElection;
         d["tax"] = world->money_rates.income_tax;
+        d["goods_tax"] = world->money_rates.goods_tax;
+        d["social"] = world->money_rates.dole;
+        d["tax_ceiling"] = c.taxCeiling;
+        d["reserve"] = c.reserve;
+        d["tax_advice"] = gd(c.financialAdvice(*world));
+        d["funding_note"] = gd(c.fundingNote);
+        d["flu"] = world->flu.enabled;
+        d["flu_cases"] = world->flu.active;
+        d["crews"] = int(c.units.size());
+        d["bank_rate"] = c.bankRate;
+        d["bank_default"] = c.defaultRate;
+        d["bank_net"] = c.lastBankNet;
+        d["banks"] = int(world->stats.groupCount[GROUP_BANK]);
+        d["crime_reports"] = c.crimeReports;
+        d["thefts_solved"] = c.theftsSolved;
+        d["justice"] = c.justiceCoverage;
+        d["missing_funds"] = c.missingFunds;
+        d["recovered_funds"] = -1LL * world->stats.income.recovered_funds.acc;
+        d["tax_referendum"] = e.taxReferendum;
+        d["quick_seasons"] = e.quickSeasons;
+        d["powered_homes"] = e.poweredHomes;
+        d["homes"] = e.homes;
+        d["businesses"] = e.operatingBusinesses;
+        d["jobs"] = e.newJobs;
+        d["amenities"] = e.amenities;
+        d["spiritual"] = e.spiritualCoverage;
+        d["churches"] = e.churchesWorking;
+        d["solar"] = e.solarPercent();
+        d["visitor_demand"] = e.visitorDemand;
+        d["regional_event"] = regionalEvent(*world, world->total_time);
+        d["grid_trade"] = gridTradePrice(*world);
+        d["plan_focus"] = gd(CityEvolution::focusName(e.planFocus));
+        d["plan_budget"] = e.planBudgetYear;
+        d["airport_fare"] = e.airportFare;
+        d["airport_tickets"] = e.ticketsPerDay();
+        int airports=0, operating=0;
+        for (const auto* b:world->map.constructions)
+            if (!b->isDead() && b->constructionGroup->group==GROUP_AIRPORT) {
+                ++airports; operating+=static_cast<const CityBusiness*>(b)->operating;
+            }
+        d["airports"] = airports;
+        d["airports_operating"] = operating;
+        d["served_homes"] = int(t.servedHomes.size());
+        d["shopping_trips"] = std::accumulate(t.shoppingTrips.begin(),t.shoppingTrips.end(),0);
+        d["fare_revenue"] = t.faresMonth;
+        PackedInt32Array unstaffed, facilities;
+        for (int i=0;i<4;++i) unstaffed.append(t.unstaffed[i]);
+        facilities.append(world->stats.groupCount[GROUP_SCHOOL]+world->stats.groupCount[GROUP_UNIVERSITY]);
+        facilities.append(world->stats.groupCount[GROUP_HEALTH]);
+        facilities.append(world->stats.groupCount[GROUP_FIRESTATION]);
+        facilities.append(world->stats.groupCount[GROUP_POLICE]);
+        d["unstaffed"]=unstaffed;
+        d["facilities"]=facilities;
         d["auto_tax"] = c.autoTax;
         d["auto_budget"] = c.autoBudget;
         d["crime"] = c.crime;
@@ -620,6 +689,14 @@ public:
                     if(kind!=GROUP_USED && home->housingForm) kind=home->housingAppearance().group;
                     flags=home->hasElectricity();
                 } else flags=c->commodityCount[STUFF_LOVOLT]>0;
+                if(c->point==p) {
+                    if(const auto* f=dynamic_cast<const Commune*>(c); f && (f->last_month_output>0 || f->monthly_stuff_made>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const Organic_farm*>(c); f && (f->food_this_month>0 || f->food_last_month>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const Mill*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const Windmill*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const Windpower*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const CityBusiness*>(c); f && f->operating) flags|=64;
+                }
                 if(kind==GROUP_AMUSEMENT_PARK && c->point==p)
                     mask=static_cast<const CityBusiness*>(c)->operating?1:0;
                 if(kind==GROUP_CITY_PARK) mask=static_cast<const Parkland*>(c)->tileStyle();
@@ -753,7 +830,7 @@ public:
             const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, traveler.appearance);
             if (traveler.vehicle) {
                 const char* art = motor ? "Actor/car" : traveler.appearance % 2 ? "Actor/carriage" : "Actor/horse-walk";
-                actor(art, a, b, progress, 0, 0);
+                actor(art, a, b, progress, 0, traveler.wait>0 ? 4 : 0);
             } else {
                 const char* art = traveler.appearance % 2 ? "Actor/pedestrian" : "Actor/woman";
                 actor(art, a, b, progress, 0, 0, static_cast<int>(progress * 8) % 4, 23);
@@ -813,6 +890,43 @@ public:
         return housed;
     }
 
+    PackedByteArray analysis_overlay(int layer) const {
+        PackedByteArray result;
+        if(!world) return result;
+        const int n=world->map.len();
+        result.resize(n*n*4);
+        auto* pixels=result.ptrw();
+        std::fill(pixels,pixels+n*n*4,0);
+        for(const auto& t:world->map) {
+            if(!world->map.is_visible(t.point)) continue;
+            auto* c=t.reportingConstruction;
+            int band=0;
+            if(layer==1) {
+                if(t.is_water()) continue;
+                const int score=world->evolution.valueAt(t.point);
+                band=score<45?0:score<60?1:2;
+            } else if(layer==6) band=t.pollution>=200?0:t.pollution>=50?1:2;
+            else if(!c||c->isDead()) continue;
+            else if(layer==2) {
+                if(!CityEvolution::develops(c->constructionGroup->group))continue;
+                band=c->development;
+            } else if(layer==5) {
+                const auto* home=dynamic_cast<const Residence*>(c);
+                if(!home||!home->local_population)continue;
+                band=home->hasElectricity()?2:0;
+            } else if(layer==3||layer==4) {
+                const auto item=layer==3?STUFF_GOODS:STUFF_LABOR;
+                const int need=CityEvolution::dailyNeed(*c,item);
+                if(need<=0)continue;
+                band=c->commodityCount[item]>=need?2:0;
+            } else continue;
+            static const unsigned char colors[][4]={{242,64,67,164},{248,188,57,119},{52,215,145,129}};
+            const int address=(t.point.y*n+t.point.x)*4;
+            std::copy_n(colors[std::clamp(band,0,2)],4,pixels+address);
+        }
+        return result;
+    }
+
     PackedByteArray minimap() const { return map_overlay(0); }
     PackedByteArray map_overlay(int mode) const {
         PackedByteArray result;
@@ -839,6 +953,10 @@ public:
                 }
                 if(mode==8) color=tile.pollution>80?0xb94736:tile.pollution>30?0xd59543:tile.pollution>0?0xb7b768:0x52865c;
                 if(mode==9 && world->coal_survey_done && tile.coal_reserve) color=0xc6b299;
+                if(mode==10) {
+                    const int score=world->evolution.valueAt(tile.point);
+                    color=score<45?0xf24043:score<60?0xf8bc39:0x34d791;
+                }
             }
             const int address = (tile.point.y * n + tile.point.x) * 3;
             pixels[address] = color >> 16;
@@ -878,12 +996,28 @@ public:
         } else if (key.rfind("fare_",0)==0 && key.length() == 6) {
             const int index = int(key[5])-48;
             if (index >= 0 && index < 4) world->transit.fares[index] = std::clamp(value, 0, TransitSystem::MaxFare);
-        } else if (key == "auto_tax") c.autoTax = value != 0;
+        } else if (key == "airport_fare") e.airportFare = std::clamp(value,0,CityEvolution::maxAirportFare);
+        else if (key == "assess_land") e.assessLand(*world);
+        else if (key == "refresh_transit") world->transit.update(*world,false);
+        else if (key == "goods_tax") { c.autoTax=false; c.taxNote.clear(); world->money_rates.goods_tax=std::clamp(value,0,20); }
+        else if (key == "social") world->money_rates.dole=std::clamp(value,0,100);
+        else if (key == "tax_ceiling") c.taxCeiling=std::clamp(value,5,e.incomeTaxLimit);
+        else if (key == "reserve") c.reserve=std::clamp(value,25000,1000000);
+        else if (key == "bank_rate") c.bankRate=std::clamp(value,1,25);
+        else if (key == "flu") { world->flu.enabled=value!=0; if(!world->flu.enabled) world->flu.clear(); }
+        else if (key == "tax_referendum") { if(e.incomeTaxLimit<CityEvolution::MaxTaxLimit) e.taxReferendum=value!=0; }
+        else if (key == "quick_seasons") { e.quickSeasons=value!=0; if(e.quickSeasons) e.quickSeasonClock=e.season*120000; }
+        else if (key == "auto_tax") {
+            c.autoTax = value != 0;
+            if (c.autoTax) c.applyRecommendedTax(*world);
+            else c.taxNote="Automatic taxes stopped. The rate stays where it is.";
+        }
         else if (key == "auto_budget") {
             c.autoBudget = value != 0;
             if (c.autoBudget) c.adjustFunding(*world, true);
         } else if (key == "tax") {
             c.autoTax = false;
+            c.taxNote.clear();
             world->money_rates.income_tax = std::clamp(value, 0, e.incomeTaxLimit);
         } else if (key.rfind("fund_",0)==0 && key.length() == 6) {
             const int index = int(key[5])-48;

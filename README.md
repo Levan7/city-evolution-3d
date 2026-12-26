@@ -1,8 +1,16 @@
-# City Evolution 3D • Godot Alpha 4
+# City Evolution 3D • Godot Alpha 5
 
 Separate desktop port based on the most recent available Preview 38 Hotfix 3 working-tree snapshot (the validation work based on commit 1e39151). The native simulation was refreshed from that snapshot, with only the display adapter change in resources.hpp. This retains the original economic rules, build restrictions, technology thresholds, map sizes and saves. The remote repository could not be independently refreshed, so code newer than this snapshot is not verified.
 
-## Alpha 4
+## Alpha 5
+
+- Desktop-style tabbed civic windows, native Budget / public services controls and transport fares, including airports.
+- Road and other linear tool previews before release; Ctrl swaps the L-shaped route direction, Escape cancels.
+- Right drag pans, Z + click zooms in, Shift + Z + click zooms out, and screen edges scroll.
+- Title and UI click effects, animated water, denser weather particles, retuned sunlight and shadow cascades, and operating-state effects for selected buildings.
+- CI executes a civic regression test and retains Linux build logs. The exact prior Linux failure still needs the Actions log.
+
+## Alpha 4 (previous)
 
 - New world, load, save, settings and credits use controls imported from the desktop XML, with original imagery and font. The menu reference comes from the available 38.2 desktop data. Select a landscape or a ready-made city directly. Continue starts a village if there is nothing to resume. Save becomes available once a city is open.
 - Menu / Save city returns to the title screen. Six named slots, autosave loading and Browse files are available. Esc retains a quick access menu for 3D and simulation controls.
@@ -35,7 +43,7 @@ The workflow in `.github/workflows/godot-windows.yml` builds on pushes to main, 
 | Action | Control |
 |---|---|
 | Orbit and tilt | Middle mouse drag |
-| Pan | WASD, arrows or Shift + middle drag |
+| Pan | WASD, arrows, right drag, Shift + middle drag or screen edge |
 | Rotate | Q / E |
 | Zoom | Mouse wheel |
 | Toggle orthographic and perspective | O |
@@ -45,7 +53,9 @@ The workflow in `.github/workflows/godot-windows.yml` builds on pushes to main, 
 | Return to building | F or Escape |
 | Reset map view | Home |
 | Build or inspect | Left click with the selected tool |
-| Inspect | Right click |
+| Inspect | Left click with Query tool |
+| Laptop zoom | Z + left click / Shift + Z + left click |
+| Route preview | Drag left; Ctrl switches bend, release commits, Escape cancels |
 | Hide tall buildings | H |
 | Pause, quick save, quick load | Space, F5, F9 |
 
@@ -86,7 +96,7 @@ All five Linux headless suites passed, including seven scenarios and all six map
 ## Credits and licensing
 
 - City Evolution by Levan7 and contributors, based on LinCity-NG and the original LinCity by I J Peters and Greg Sharp.
-- Help browser parsing adapted from [IronWolve’s LinCity-NG Godot Port v1](https://github.com/IronWolve/lincity-ng-godot-port). This project uses City Evolution’s C++ simulation.
+- This project uses City Evolution’s C++ simulation. Component-level attribution is retained in the corresponding source files.
 - The native engine retains its GPL-2.0-or-later license and author notices. See `COPYING.txt`, `COPYING-data.txt`, and `licenses/` for code, asset and dependency terms. Music includes tracks by pronobozo and Robert van Herk.
 
 ## Linux AppImage workflow
@@ -102,8 +112,8 @@ Download the Linux AppImage artifact from a successful Actions run, extract the
 artifact ZIP, and launch the AppImage:
 
 ```sh
-chmod +x CityEvolution-38.3-Godot3D-Alpha4-Linux-x86_64.AppImage
-./CityEvolution-38.3-Godot3D-Alpha4-Linux-x86_64.AppImage
+chmod +x CityEvolution-38.3-Godot3D-Alpha5-Linux-x86_64.AppImage
+./CityEvolution-38.3-Godot3D-Alpha5-Linux-x86_64.AppImage
 ```
 
 If FUSE mounting is unavailable, add `--appimage-extract-and-run`. The workflow

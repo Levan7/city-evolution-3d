@@ -99,6 +99,12 @@ var refresh_accumulator := 0.0
 var orbit_held := false
 var pan_held := false
 var build_drag := false
+var route_origin := INVALID_TILE
+var route_y_first := false
+var property_map := false
+var analysis_layer := 0
+var route_end := INVALID_TILE
+var civic = preload("res://scripts/civic.gd").new()
 var zone_origin := INVALID_TILE
 var district_type := 1
 var district_name := ""
@@ -108,6 +114,8 @@ var dialog_open := false
 
 func _ready() -> void:
 	startup_ms = Time.get_ticks_msec()
+	civic.game = self
+	get_tree().node_added.connect(_sound_for_button)
 	engine = ClassDB.instantiate("CityEvolutionEngine") if ClassDB.class_exists("CityEvolutionEngine") else null
 	var ui_layer := CanvasLayer.new()
 	ui_layer.layer = 2
@@ -228,7 +236,11 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 38 Hotfix 3   ·   3D Alpha 4",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 38 Hotfix 3   ·   3D Alpha 5",15)
+
+func _sound_for_button(node:Node):
+	if node is BaseButton:
+		node.pressed.connect(func(): _effect("Click.wav",-5.0))
 
 func _title_log(which:String):
 	print("[menu] ",which," at window size ",get_window().size)
@@ -343,7 +355,7 @@ func _build_hud() -> void:
 	var right:=Control.new()
 	right.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_place(hud,right,Rect2(-200,4,200,80),Control.PRESET_TOP_RIGHT)
-	_key(right,Rect2(0,0,200,36),"Mayor",_open_mayor)
+	_key(right,Rect2(0,0,200,36),"Mayor",_open_mayor.bind(3))
 	_key(right,Rect2(0,44,200,36),"Transport report",_open_transit)
 	var speeds:=_block(hud,Rect2(0,-196,200,156),Control.PRESET_BOTTOM_LEFT)
 	_text(speeds,Rect2(0,1,200,29),"GAME SPEED",15)
@@ -413,8 +425,18 @@ func _district_overlay():
 	map.mark_dirty()
 
 func _map_mode(index:int):
+	property_map=index==10
+	analysis_layer=1 if property_map else 0
+	map.property_view=analysis_layer>0
 	overlay_index=index
 	_turn(0)
+	_refresh_hud(true)
+
+func _analysis_layer(index:int):
+	analysis_layer=index
+	property_map=index==1
+	map.property_view=index>0
+	if index>0:engine.set_policy("assess_land",0)
 	_refresh_hud(true)
 
 func _cycle(step:int):
@@ -656,6 +678,10 @@ func _prepare_city_view() -> void:
 	map.center_on(stats.focus)
 	map.mark_dirty()
 	map.layer = 0
+	property_map=false
+	analysis_layer=0
+	overlay_index=0
+	map.property_view=false
 	map.hide_buildings = false
 	map.show_districts = false
 	map.survey_group = 0
@@ -746,13 +772,15 @@ func _open_controls() -> void:
 	var content := _open_modal("Controls")
 	for line in [
 		"Left click  ·  Use selected tool",
-		"Right click  ·  Inspect a tile",
+		"Right drag  ·  Grab and pan the camera",
 		"WASD, arrows or Shift + middle drag  ·  Pan",
 		"Middle drag  ·  Orbit and tilt    Q / E  ·  Rotate",
 		"F  ·  Free flight    Q / E  ·  Down / up    Shift  ·  Faster",
 		"O  ·  Change projection    Home  ·  Recenter",
 		"V  ·  Compare original sprites and 3D",
-		"Mouse wheel  ·  Zoom toward pointer",
+		"Mouse wheel or Z + left click  ·  Zoom in",
+		"Shift + Z + left click  ·  Zoom out",
+		"Screen edge  ·  Scroll; Ctrl while dragging  ·  Switch route bend",
 		"Space  ·  Pause or resume the simulation",
 		"F1  ·  Help browser",
 		"F5 / F9  ·  Quick save or quick load",
@@ -852,6 +880,7 @@ func _pick_build_tool(id: int) -> void:
 
 func _set_tool(id: int) -> void:
 	current_tool = id
+	_cancel_route()
 	_highlight()
 	map.inspecting = id == QUERY
 	park_start = INVALID_TILE
@@ -890,6 +919,12 @@ func _process(delta: float) -> void:
 		var direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		direction += Vector2(int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
 			int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W)))
+		if not map.fly and not pan_held and not orbit_held and get_window().has_focus():
+			var point := get_viewport().get_mouse_position()
+			var bounds := get_viewport().get_visible_rect()
+			if bounds.has_point(point):
+				var edge := Vector2(float(point.x >= bounds.size.x-8)-float(point.x<8),float(point.y>=bounds.size.y-8)-float(point.y<8))
+				direction += edge
 		var vertical := float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
 		if direction != Vector2.ZERO or vertical != 0:
 			map.move_camera(direction,vertical,delta)
@@ -899,6 +934,13 @@ func _process(delta: float) -> void:
 			var hit:Dictionary=engine.inspect_tile(candidate) if candidate.x>=0 else {}
 			candidate=hit.get("anchor",candidate)
 			map.footprint=maxi(1,hit.get("size",1))
+		if build_drag:
+			var end:=map.tile_under_pointer()
+			if over_ui==null and _valid_tile(end):
+				_update_route(end)
+			else:
+				map.clear_route()
+				route_end=INVALID_TILE
 		if candidate != map.hover:
 			map.hover = candidate
 			if showing_height: _report()
@@ -985,8 +1027,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		if map.fly and event.keycode in [KEY_F,KEY_ESCAPE]:
 			map.toggle_fly()
 			return
+		if event.keycode == KEY_CTRL and build_drag:
+			route_y_first=not route_y_first
+			route_end=INVALID_TILE
+			return
 		if event.keycode == KEY_ESCAPE:
-			if is_instance_valid(modal):
+			if build_drag:
+				_cancel_route()
+			elif park_start!=INVALID_TILE:
+				park_start=INVALID_TILE
+				map.zone_start=INVALID_TILE
+			elif is_instance_valid(modal):
 				_close_modal()
 			elif build_panel.visible:
 				build_panel.hide()
@@ -1004,8 +1055,13 @@ func _unhandled_input(event: InputEvent) -> void:
 					map.toggle_fly()
 					_notice("Fly   ·   Mouse to look   ·   WASD to move   ·   Q/E down/up   ·   F to return")
 			KEY_V:
+				if analysis_layer>0:
+					_analysis_layer(0)
+					_map_mode(0)
+					return
 				reference.toggle()
 				_notice("Original sprite comparison · V to return to 3D" if reference.visible else "3D camera")
+			KEY_L: _analysis_layer((analysis_layer+1)%7)
 			KEY_O: map.projection()
 			KEY_HOME: map.center_world()
 			KEY_F1:
@@ -1034,16 +1090,24 @@ func _unhandled_input(event: InputEvent) -> void:
 				orbit_held = not event.shift_pressed
 				pan_held = event.shift_pressed
 			MOUSE_BUTTON_LEFT:
-				build_drag = current_tool in [7, 9, 11, 60, 61, BULLDOZE, FLOOD]
+				if Input.is_physical_key_pressed(KEY_Z):
+					map.zoom_by(1.0/1.18 if event.shift_pressed else 1.18,true)
+					get_viewport().set_input_as_handled()
+					return
 				drag_tile = map.tile_under_pointer()
-				if current_tool == PAN:
+				if current_tool in [1,7,9,11,60,61,BULLDOZE,FLOOD] and _valid_tile(drag_tile):
+					build_drag=true
+					route_origin=drag_tile
+					route_y_first=event.ctrl_pressed
+					_update_route(drag_tile)
+				elif current_tool == PAN:
 					pan_held = true
-				elif current_tool == PARK:
+				elif current_tool in [PARK,MAYOR_ZONE,DISTRICT_ZONE]:
 					park_start = drag_tile
 					map.zone_start = drag_tile
 				else:
 					_use_tool(drag_tile, current_tool)
-			MOUSE_BUTTON_RIGHT: _select(map.tile_under_pointer())
+			MOUSE_BUTTON_RIGHT: pan_held=true; _cancel_route()
 			_: return
 		get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion:
@@ -1052,18 +1116,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif pan_held:
 			map.pan(event.relative)
 		elif build_drag:
-			var tile := map.tile_under_pointer()
-			if tile != drag_tile:
-				_drag_build(drag_tile, tile)
-				drag_tile = tile
+			_update_route(map.tile_under_pointer())
 	if event is InputEventMagnifyGesture:
 		map.zoom_by(event.factor, true)
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and active and not map.fly and (pan_held or orbit_held):
+		if pan_held: map.pan(event.relative)
+		else: map.orbit(event.relative)
+		get_viewport().set_input_as_handled()
+		return
 	# Finalize map drags even when a pointer is released over the HUD.
 	if event is InputEventMouseButton and not event.pressed:
-		if event.button_index == MOUSE_BUTTON_MIDDLE or (event.button_index == MOUSE_BUTTON_LEFT and current_tool == PAN):
+		if event.button_index in [MOUSE_BUTTON_MIDDLE,MOUSE_BUTTON_RIGHT] or (event.button_index == MOUSE_BUTTON_LEFT and current_tool == PAN):
 			pan_held = false
 			orbit_held = false
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -1071,10 +1137,23 @@ func _input(event: InputEvent) -> void:
 				var end: Vector2i = map.tile_under_pointer()
 				# Releasing over HUD cancels the preview.
 				if get_viewport().gui_get_hovered_control() == null and not is_instance_valid(modal):
-					_place_park(park_start, end)
+					if current_tool==PARK:
+						_place_park(park_start,end)
+					elif current_tool==DISTRICT_ZONE:
+						if engine.add_district(district_type,park_start,end,district_name):
+							map.districts=engine.districts()
+							_set_tool(QUERY)
+							_open_districts()
+						else: _notice("Draw a district at least 2 × 2 tiles, or check the district limit")
+					elif current_tool==MAYOR_ZONE:
+						engine.set_mayor_zone(park_start,end)
+						_set_tool(QUERY)
+						_open_mayor(3)
 				park_start = INVALID_TILE
 				map.zone_start = INVALID_TILE
-			build_drag = false
+			if build_drag and get_viewport().gui_get_hovered_control()==null and not is_instance_valid(modal):
+				_commit_route(map.tile_under_pointer())
+			_cancel_route()
 			drag_tile = INVALID_TILE
 
 
@@ -1089,17 +1168,52 @@ func _place_park(start: Vector2i, end: Vector2i) -> void:
 	_effect("Build1.wav", -11.0)
 
 
-func _drag_build(a: Vector2i, b: Vector2i) -> void:
-	var p := a
-	var guard := 0
-	while p != b and guard < 48:
-		if p.x != b.x:
-			p.x += signi(b.x - p.x)
-		elif p.y != b.y:
-			p.y += signi(b.y - p.y)
-		_use_tool(p, current_tool, true)
-		guard += 1
+func _valid_tile(tile:Vector2i)->bool:
+	return tile.x>=1 and tile.y>=1 and tile.x<map.map_size-1 and tile.y<map.map_size-1
 
+func _route_tiles(a:Vector2i,b:Vector2i,y_first:bool,area:=false)->Array[Vector2i]:
+	var result:Array[Vector2i]=[]
+	if not _valid_tile(a) or not _valid_tile(b): return result
+	if area:
+		for y in range(mini(a.y,b.y),maxi(a.y,b.y)+1):
+			for x in range(mini(a.x,b.x),maxi(a.x,b.x)+1): result.append(Vector2i(x,y))
+		return result
+	var p:=a
+	result.append(p)
+	while p!=b:
+		if p.y!=b.y and (y_first or p.x==b.x): p.y+=signi(b.y-p.y)
+		else: p.x+=signi(b.x-p.x)
+		result.append(p)
+	return result
+
+func _route_allowed(tile:Vector2i)->bool:
+	return current_tool<=0 or engine.build_check(current_tool,tile).is_empty()
+
+func _update_route(end:Vector2i):
+	if not _valid_tile(end) or route_origin==INVALID_TILE or end==route_end:return
+	route_end=end
+	var tiles:=_route_tiles(route_origin,end,route_y_first,current_tool==BULLDOZE)
+	var valid:=PackedByteArray()
+	for tile in tiles: valid.append(int(_route_allowed(tile)))
+	map.show_route(tiles,valid)
+
+func _commit_route(end:Vector2i):
+	var tiles:=_route_tiles(route_origin,end,route_y_first,current_tool==BULLDOZE)
+	var built:=0
+	# Like the desktop renderer, skip blocked tiles without abandoning the remainder.
+	for tile in tiles:
+		if _route_allowed(tile):
+			if engine.edit_tile(current_tool,tile,map.layer).is_empty(): built+=1
+	if built:
+		map.mark_dirty()
+		_effect("Build1.wav",-6.0)
+		_notice("%d tiles edited"%built)
+
+func _cancel_route():
+	build_drag=false
+	route_origin=INVALID_TILE
+	route_end=INVALID_TILE
+	map.clear_route()
 
 func _use_tool(tile: Vector2i, id: int, quiet := false) -> void:
 	if tile.x < 1 or tile.y < 1 or tile.x >= map.map_size - 1 or tile.y >= map.map_size - 1:
@@ -1167,6 +1281,10 @@ func _refresh_hud(refresh_map: bool) -> void:
 			minimap.texture.update(image)
 		else:
 			minimap.texture = ImageTexture.create_from_image(image)
+		if analysis_layer>0:
+			var overlay:PackedByteArray=engine.analysis_overlay(analysis_layer)
+			var overlay_image:=Image.create_from_data(stats.size,stats.size,false,Image.FORMAT_RGBA8,overlay)
+			map.set_property_overlay(ImageTexture.create_from_image(overlay_image))
 		if overlay_index==0:
 			if is_instance_valid(map.overview) and map.overview.material_override.albedo_texture.get_width()==stats.size:
 				map.overview.material_override.albedo_texture.update(image)
@@ -1322,113 +1440,11 @@ func _open_port_history(tile: Vector2i, stock: Array) -> void:
 	refresh.call()
 
 
-func _open_mayor() -> void:
-	stats = engine.snapshot()
-	var content := _open_modal("City Hall", 470)
-	var city_name := LineEdit.new()
-	city_name.placeholder_text = "City name"
-	city_name.text = stats.city_name
-	city_name.max_length = 28
-	var rename := UI.row(content)
-	city_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rename.add_child(city_name)
-	rename.add_child(UI.button("Rename", func():
-		engine.rename_city(city_name.text)
-		_open_mayor()))
-	_wrapped(content, "Approval %d%%  ·  Scope %s" % [stats.approval, stats.mayor_scope], 450)
-	_wrapped(content, stats.mayor_report, 450)
-	if stats.goal != 0:
-		_wrapped(content, stats.goal_status, 450)
-	var sections := UI.row(content)
-	sections.add_child(UI.button("Workforce", _open_workforce))
-	sections.add_child(UI.button("Districts", _open_districts))
-	sections.add_child(UI.button("Five-year plan", _open_plan))
-	sections.add_child(UI.button("Advisors", _open_advisors))
-	var outlook:=UI.row(content)
-	outlook.add_child(UI.button("Property",_open_property))
-	outlook.add_child(UI.button("The City Times",_city_times))
-	outlook.add_child(UI.button("Goals / achievements",_open_goals))
-	var next_year := 1 + floori(float(stats.next_election) / 1200.0)
-	content.add_child(UI.label("Last vote %d%%  ·  Elections held %d  ·  Next in year %d" % [stats.last_vote, stats.elections, next_year], 14, UI.MUTED))
-	_check(content, "Mayor may build", stats.mayor, func(on):
-		engine.set_policy("mayor", int(on))
-		_open_mayor())
-	_check(content, "Full autonomy", stats.autonomy, func(on):
-		engine.set_policy("autonomy", int(on))
-		_open_mayor())
-	var controls := UI.row(content)
-	controls.add_child(UI.button("Whole city", func():
-		engine.set_policy("mayor_scope_city", 0)
-		_open_mayor()))
-	controls.add_child(UI.button("Draw work area", func():
-		_close_modal()
-		_set_tool(MAYOR_ZONE)
-		_notice("Select the first corner on the map")))
-	var areas: Array = engine.districts()
-	if not areas.is_empty():
-		var area_names := ["Choose district…"]
-		for area: Dictionary in areas:
-			area_names.append(area.name)
-		var scope := _options(content, "Work in district", area_names, stats.mayor_district + 1)
-		scope.item_selected.connect(func(index):
-			if index > 0:
-				engine.set_policy("mayor_district", index - 1)
-				_open_mayor())
-	var funding := UI.row(content)
-	funding.add_child(UI.label("Annual cap"))
-	var budget := SpinBox.new()
-	budget.min_value = 5000
-	budget.max_value = 2000000
-	budget.step = 5000
-	budget.value = stats.mayor_budget
-	budget.editable = not stats.autonomy
-	budget.value_changed.connect(func(value): engine.set_policy("mayor_budget", int(value)))
-	funding.add_child(budget)
-	funding.add_child(UI.label("$%s spent" % _comma(stats.mayor_spent), 14, UI.MUTED))
-	if not stats.autonomy:
-		var pace := _options(content, "Building pace", ["Careful", "Normal", "Fast"], stats.mayor_pace - 1)
-		pace.item_selected.connect(func(index): engine.set_policy("mayor_pace", index + 1))
-		var permissions := UI.row(content)
-		_check(permissions, "Roads", stats.mayor_roads, func(on): engine.set_policy("mayor_roads", int(on)))
-		_check(permissions, "Parks", stats.mayor_parks, func(on): engine.set_policy("mayor_parks", int(on)))
-		_check(permissions, "Services", stats.mayor_services, func(on): engine.set_policy("mayor_services", int(on)))
+func _open_mayor(tab:=0)->void:
+	civic.hall(tab)
 
-
-func _open_districts() -> void:
-	var content := _open_modal("City districts", 520)
-	var district_rows: Array = engine.districts()
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(520, minf(235.0, maxf(70.0, district_rows.size() * 40.0)))
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(scroll)
-	var list := UI.column(scroll, 5)
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if district_rows.is_empty():
-		list.add_child(UI.label("No districts yet", 15, UI.MUTED))
-	for index: int in district_rows.size():
-		var district: Dictionary = district_rows[index]
-		var item := UI.button(district.name + "  ·  " + DISTRICT_NAMES[int(district.type) - 1], _open_district.bind(index, district))
-		item.tooltip_text = district.description
-		item.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		list.add_child(item)
-	var type := _options(content, "New district type", DISTRICT_NAMES, district_type - 1)
-	var field := LineEdit.new()
-	field.placeholder_text = "District name (optional)"
-	field.max_length = 28
-	content.add_child(field)
-	_check(content, "Show district boundaries", map.show_districts, func(on):
-		map.show_districts = on
-		map.districts = engine.districts())
-	var actions := UI.row(content)
-	actions.add_child(UI.button("Draw district", func():
-		district_type = type.selected + 1
-		district_name = field.text
-		_close_modal()
-		_set_tool(DISTRICT_ZONE)
-		map.show_districts = true
-		_notice("Select the first corner on the map")))
-	actions.add_child(UI.button("City Hall", _open_mayor))
-
+func _open_districts()->void:
+	civic.hall(1)
 
 func _open_district(index: int, district: Dictionary) -> void:
 	var content := _open_modal(district.name, 480)
@@ -1453,27 +1469,8 @@ func _open_district(index: int, district: Dictionary) -> void:
 		_open_districts()))
 
 
-func _open_plan() -> void:
-	stats = engine.snapshot()
-	var content := _open_modal("Five-year plan", 530)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(530, 240)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(scroll)
-	var lines := UI.column(scroll, 8)
-	for line: String in engine.plan_lines():
-		_wrapped(lines, line, 510)
-	_check(content, "Automatically approve proposals", stats.plan_auto, func(on):
-		engine.set_policy("plan_auto", int(on))
-		_open_plan())
-	var actions := UI.row(content)
-	if stats.plan_state == 1:
-		for item in [["Approve", 0], ["Reject", 1], ["Change focus", 2]]:
-			actions.add_child(UI.button(item[0], _plan_action.bind(item[1])))
-		actions.add_child(UI.button("Budget −", _plan_budget.bind(-5000)))
-		actions.add_child(UI.button("Budget +", _plan_budget.bind(5000)))
-	actions.add_child(UI.button("City Hall", _open_mayor))
-
+func _open_plan()->void:
+	civic.hall(2)
 
 func _plan_action(action: int) -> void:
 	engine.set_policy("plan_action", action)
@@ -1510,27 +1507,28 @@ func _open_workforce() -> void:
 	links.add_child(UI.button("City Hall", _open_mayor))
 
 
-func _open_advisors() -> void:
-	var content := _open_modal("City advisors", 540)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(540, 335)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(scroll)
-	var list := UI.column(scroll, 9)
-	for report:Dictionary in engine.cabinet():
-		list.add_child(UI.label(report.office + "   ·   " + report.name, 16, UI.ACCENT))
-		_wrapped(list,report.headline + "  " + report.guidance,510)
-	list.add_child(HSeparator.new())
-	var items: Array = engine.advice()
-	if items.is_empty():
-		list.add_child(UI.label("No items from city advisors", 15, UI.MUTED))
-	for item: Dictionary in items:
-		list.add_child(UI.label(item.title, 17, UI.ACCENT))
-		_wrapped(list, item.text, 520)
-		for tile: Vector2i in item.locations:
-			list.add_child(UI.button("View at %d, %d" % [tile.x, tile.y], _focus_advice.bind(tile)))
-	content.add_child(UI.button("City Hall", _open_mayor))
+func _open_advisors()->void:
+	civic.advisors()
 
+func _advisor_detail(report:Dictionary)->void:
+	var content:=_open_modal(report.office+" · "+report.name,540)
+	_wrapped(content,report.headline+"
+
+"+report.guidance,520)
+	content.add_child(UI.button("Back to advisors",_open_advisors))
+
+func _all_advice()->void:
+	var content:=_open_modal("All advice",540)
+	var scroll:=ScrollContainer.new()
+	scroll.custom_minimum_size=Vector2(540,335)
+	content.add_child(scroll)
+	var list:=UI.column(scroll,9)
+	for item:Dictionary in engine.advice():
+		list.add_child(UI.label(item.title,17,UI.ACCENT))
+		_wrapped(list,item.text,510)
+		for tile:Vector2i in item.locations:
+			list.add_child(UI.button("View at %d, %d"%[tile.x,tile.y],_focus_advice.bind(tile)))
+	content.add_child(UI.button("Back to advisors",_open_advisors))
 
 func _focus_advice(tile: Vector2i) -> void:
 	_close_modal()
@@ -1538,20 +1536,8 @@ func _focus_advice(tile: Vector2i) -> void:
 	_select(tile)
 
 
-func _open_budget() -> void:
-	stats = engine.snapshot()
-	var content := _open_modal("Budget", 475)
-	_wrapped(content, "Treasury $%s  ·  Education %d  ·  Crime %d  ·  Sick %d" % [
-		_comma(stats.money), stats.education, stats.crime, stats.sick], 470)
-	_check(content, "Automatically adjust taxes", stats.auto_tax, func(on): engine.set_policy("auto_tax", int(on)))
-	_check(content, "Automatically adjust service funding", stats.auto_budget, func(on):
-		engine.set_policy("auto_budget", int(on))
-		_open_budget())
-	_slider(content, "Income tax", "tax", stats.tax, stats.tax_limit, 1)
-	var names := ["Education", "Health", "Fire", "Police"]
-	for index in names.size():
-		_slider(content, names[index], "fund_%d" % index, stats.funding[index], 200, 5)
-
+func _open_budget(tab:=0)->void:
+	civic.budget(tab)
 
 func _slider(container: Control, caption: String, key: String, amount: int, maximum: int, step: int) -> void:
 	_percent_slider(container, caption, amount, maximum, step, func(value): engine.set_policy(key, value))
@@ -1576,26 +1562,8 @@ func _percent_slider(container: Control, caption: String, amount: int, maximum: 
 		action.call(int(value)))
 
 
-func _open_transit() -> void:
-	stats = engine.snapshot()
-	var content := _open_modal("Public transit", 475)
-	for i in MODE_NAMES.size():
-		var row := UI.row(content)
-		var status := UI.label("%s   %s passengers   ·   %s connected   ·   %s disconnected" % [
-			MODE_NAMES[i], _comma(stats.passengers[i]), _comma(stats.connected[i]), _comma(stats.disconnected[i])], 14)
-		status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(status)
-		row.add_child(UI.label("Fare", 14, UI.MUTED))
-		var fare := SpinBox.new()
-		fare.max_value = 10
-		fare.value = stats.fares[i]
-		fare.value_changed.connect(func(value): engine.set_policy("fare_%d" % i, int(value)))
-		row.add_child(fare)
-	var layers := _options(content, "View", ["Surface", "Metro tunnels", "Elevated tracks"], 0 if map.layer == 0 else map.layer - 1)
-	layers.item_selected.connect(func(index):
-		map.layer = 0 if index == 0 else index + 1
-		map.mark_dirty())
-
+func _open_transit()->void:
+	civic.transit()
 
 func _open_weather() -> void:
 	stats = engine.snapshot()
@@ -1631,10 +1599,13 @@ func _exit_tree() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(map) and map.fly:
-		map.toggle_fly()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(map) and map.is_inside_tree():
+		if map.fly:map.toggle_fly()
 		orbit_held=false
 		pan_held=false
+		_cancel_route()
+		park_start=INVALID_TILE
+		map.zone_start=INVALID_TILE
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and music.is_inside_tree():
 		music.stop()
 		rain.stop()
@@ -1697,15 +1668,10 @@ func _begin_property_zone(type:int):
 	_close_modal()
 	_set_tool(DISTRICT_ZONE)
 	map.show_districts=true
-	_notice("Select the first corner on the map")
+	_notice("Drag a rectangle on the map; Esc cancels")
 
 func _open_property():
-	var content:=_open_modal("Property and redevelopment",510)
-	_wrapped(content,"Land values develop automatically with services, jobs, attractiveness and transport. Heritage districts preserve historic character.",490)
-	content.add_child(UI.button("Draw gentrification zone",_begin_property_zone.bind(6)))
-	content.add_child(UI.button("Draw historic district",_begin_property_zone.bind(7)))
-	content.add_child(UI.button("Most expensive sites and proposals",_property_sites))
-	content.add_child(UI.button("City districts",_open_districts))
+	civic.property()
 
 func _property_sites():
 	var content:=_open_modal("Residential sites and redevelopment proposals",510)

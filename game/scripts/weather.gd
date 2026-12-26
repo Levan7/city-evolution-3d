@@ -11,14 +11,14 @@ func _draw() -> void:
 		_draw_fireworks()
 		return
 	var snow := weather == 4
-	for i in (120 if weather == 3 else 72):
+	for i in clampi(int(size.x*size.y/(2000.0 if snow else (3000.0 if weather==3 else 5200.0))),160,1500):
 		var t := float(visual_time)
-		var y := fposmod(i * 51.43 + t * (0.14 if snow else 0.72), size.y)
-		var x := fposmod(i * 91.02 - t * (0.05 if snow else 0.22) + sin(i) * 59.0, size.x)
+		var y := fposmod(i * 51.43 + t * (0.065+0.028*(i%5) if snow else 0.85), size.y)
+		var x := fposmod(i * 91.02 - t * (0.05 if snow else 0.22) + sin(i+t*0.0017)*22.0+sin(i)*59.0, size.x)
 		if snow:
-			draw_circle(Vector2(x, y), 1.1 + float(i % 3) * 0.25, Color(0.87, 0.94, 1.0, 0.55))
+			draw_circle(Vector2(x, y), 1.2 + float(i % 4) * 0.45, Color(0.94, 0.98, 1.0, 0.79))
 		else:
-			draw_line(Vector2(x, y), Vector2(x - 5.0, y + 15.0), Color(0.72, 0.83, 0.95, 0.35), 1.0)
+			draw_line(Vector2(x, y), Vector2(x - 5.0, y + 15.0), Color(0.72, 0.83, 0.95, 0.57), 1.25)
 	if lightning:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.88, 0.91, 1.0, 0.18))
 	_draw_fireworks()

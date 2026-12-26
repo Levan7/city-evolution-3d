@@ -34,6 +34,7 @@ var actors:=[]
 var animated_buildings:Dictionary={}
 var effects:Array[MeshInstance3D]=[]
 var marker:=MeshInstance3D.new()
+var route_marker:=MultiMeshInstance3D.new()
 var overlays:=Node3D.new()
 var overlay_hash:=-1
 var dirty:=true
@@ -64,14 +65,43 @@ func _ready():
 	sun.rotation_degrees=Vector3(-52,-34,0)
 	sun.light_color=Color("#fff9f0")
 	sun.shadow_enabled=true
-	sun.directional_shadow_max_distance=53
-	sun.shadow_bias=0.025
+	sun.directional_shadow_max_distance=90
+	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_split_1=0.12
+	sun.directional_shadow_split_2=0.32
+	sun.directional_shadow_split_3=0.60
+	sun.directional_shadow_blend_splits=true
+	sun.shadow_bias=0.065
+	sun.shadow_normal_bias=0.7
 	add_child(marker)
 	marker.mesh=BoxMesh.new()
 	marker.material_override=_marker_material(Color.WHITE)
 	marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	marker.hide()
+	add_child(route_marker)
+	route_marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var route_mat:=_marker_material(Color.WHITE)
+	route_mat.vertex_color_use_as_albedo=true
+	route_marker.material_override=route_mat
+	route_marker.hide()
 	_sync()
+
+func show_route(tiles:Array[Vector2i],valid:PackedByteArray):
+	var mm:=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.use_colors=true
+	var box:=BoxMesh.new()
+	box.size=Vector3(0.96,0.018,0.96)
+	mm.mesh=box
+	mm.instance_count=tiles.size()
+	for i in tiles.size():
+		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(tiles[i].x,0.095,tiles[i].y)))
+		mm.set_instance_color(i,Color(0.18,0.89,0.25,0.54) if valid[i] else Color(0.93,0.21,0.13,0.62))
+	route_marker.multimesh=mm
+	route_marker.show()
+
+func clear_route():
+	route_marker.hide()
 
 func _marker_material(c:Color) -> StandardMaterial3D:
 	var mat:=StandardMaterial3D.new()
@@ -306,7 +336,7 @@ func _traffic(region:Rect2i):
 			_fx(fx,id,v,pos,1.0)
 			fx+=1
 			continue
-		if not ACTOR_MODELS.has(asset): continue
+		if not ACTOR_MODELS.has(asset) or asset in ["Bluecar","HorseTraffic"]: continue
 		var kind:=records[i+7]
 		var pedestrian:=asset in ["Actor/pedestrian","Actor/woman"]
 		var boat:=kind==8
@@ -327,7 +357,7 @@ func _traffic(region:Rect2i):
 			if pedestrian: pos+=forward.cross(Vector3.UP)*0.40
 			elif not elevated: pos+=forward.cross(Vector3.UP)*0.18
 		var priority:int=0 if asset in ["Actor/firetruck","Actor/ambulance","Actor/policecar","Actor/pumpwagon","Actor/bus","Actor/train"] else 1
-		actors_to_draw.append([priority,ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset])
+		actors_to_draw.append([priority,ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset,(records[i+6]&4)!=0])
 	actors_to_draw.sort_custom(func(a,b):return a[0]<b[0])
 	for row in actors_to_draw:
 		var id:int=row[1]
@@ -343,7 +373,7 @@ func _traffic(region:Rect2i):
 			add_child(obj)
 			actors.append(obj)
 		var actor:MeshInstance3D=actors[count]
-		var gait:=int(visual_time/100.0)%8 if id in [301,304,305,306,307,308] else 0
+		var gait:=int(visual_time/100.0)%8 if id in [301,304,305,306,307,308] and not row[7] else 0
 		actor.mesh=models.get_mesh(id,gait)
 		actor.position=pos
 		actor.rotation.y=row[3]
@@ -365,9 +395,10 @@ func _overlay(a:Vector2i,b:Vector2i,col:Color):
 
 func update_view():
 	if not visible or map_size<=0:return
+	if is_instance_valid(property_overlay):property_overlay.visible=property_view
 	var t:=Time.get_ticks_msec()
-	sun.light_energy=lerpf(0.48,0.09,darkness)
-	env.ambient_light_energy=lerpf(0.60,0.39,darkness)
+	sun.light_energy=lerpf(0.66 if weather<2 else 0.43,0.13,darkness)
+	env.ambient_light_energy=lerpf(0.69,0.43,darkness)
 	env.ambient_light_color=Color("#f4f7ff").lerp(Color("#9ab9f0"),darkness)
 	env.background_color=Color("#a4d2eb").lerp(Color("#152139"),darkness)
 	env.fog_light_color=env.background_color
@@ -416,13 +447,31 @@ func update_view():
 			for i in range(0,deposits.size(),3):
 				var tile:=Vector2i(deposits[i],deposits[i+1])
 				_overlay(tile,tile,Color(0.96,0.67,0.11,0.44))
-	marker.visible=not fly and hover.x>=1 and hover.y>=1 and hover.x<map_size-1 and hover.y<map_size-1
+	marker.visible=not route_marker.visible and not fly and hover.x>=1 and hover.y>=1 and hover.x<map_size-1 and hover.y<map_size-1
 	if marker.visible:
 		var a:=hover if zone_start==INVALID_TILE else hover.min(zone_start)
 		var b:=hover+Vector2i.ONE*(footprint-1) if zone_start==INVALID_TILE else hover.max(zone_start)
 		marker.position=Vector3((a.x+b.x)*0.5,0.075,(a.y+b.y)*0.5)
 		marker.scale=Vector3(b.x-a.x+0.975,0.017,b.y-a.y+0.975)
 		marker.material_override.albedo_color=Color(0.19,0.88,0.13,0.42) if can_place else Color(1,0.24,0.14,0.48)
+
+var property_view:=false
+var property_overlay:MeshInstance3D
+
+func set_property_overlay(tex:Texture2D):
+	if property_overlay==null:
+		property_overlay=MeshInstance3D.new()
+		add_child(property_overlay)
+		property_overlay.mesh=PlaneMesh.new()
+		property_overlay.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var material:=_marker_material(Color.WHITE)
+		material.no_depth_test=false
+		material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		property_overlay.material_override=material
+	property_overlay.material_override.albedo_texture=tex
+	property_overlay.mesh.size=Vector2.ONE*map_size
+	property_overlay.position=Vector3((map_size-1)*0.5,0.075,(map_size-1)*0.5)
+	property_overlay.visible=property_view
 
 var overview:MeshInstance3D
 func set_overview(tex:Texture2D):
@@ -465,7 +514,7 @@ func _animate_buildings():
 					animated_buildings[key]=obj
 				# Turbine phases are from the simulation, the wheel moves only
 				# when operating frames indicate an occupied/active park.
-				var phase:=int(visual_time / 100.0)%24 if id!=78 or d[i+6]>0 else 0
+				var phase:=int(visual_time / 100.0)%24 if (d[i+5]&64)!=0 else 0
 				obj.mesh=models.get_mesh(id,phase)
 				obj.position=Vector3(key.x+(span-1)*0.5,0,key.y+(span-1)*0.5)
 				obj.scale=Vector3.ONE*span
@@ -499,10 +548,17 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 			if not region.has_point(p):continue
 			var span:=float(d[i+4])
 			var pos:=Vector3(p.x+(span-1)*0.5,0,p.y+(span-1)*0.5)
-			if id==14:
+			if id==14 and (d[i+5]&64)!=0:
 				_fx(fx,406,int(visual_time/130.0)%12,pos+Vector3(0.261,0.011,0.134)*span,span)
 				fx+=1
 				_fx(fx,400,int(visual_time/155.0)%8,pos+Vector3(0.313,0.101,-0.045)*span,span*0.177)
+				fx+=1
+			if id==28 and (d[i+5]&64)!=0:
+				_fx(fx,407,int(visual_time/85.0)%16,pos+Vector3(0.31,0.1,0.34)*span,span)
+				fx+=1
+			if id==5 and (d[i+5]&64)!=0:
+				var phase:=visual_time/1000.0+p.x*0.7
+				_fx(fx,301,int(visual_time/125.0)%8,pos+Vector3(sin(phase*0.38)*0.31,0.02,0.22)*span,1.0,0.0 if cos(phase*0.38)>0 else PI)
 				fx+=1
 			if festive and id==75 and d[i+6]==4:
 				_fx(fx,403,0,pos,1.0)
@@ -510,7 +566,7 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 			if festive and id in [101,102,106,64,65,66] and darkness>0.15:
 				_fx(fx,404,0,pos,span)
 				fx+=1
-			if id==76:
+			if id==76 and (d[i+5]&64)!=0:
 				# Visible aircraft make a closed approach/departure orbit around
 				# the airport; keep the whole flight in the real 3D world.
 				var a:=fposmod(visual_time/26000.0+p.x*0.01,1.0)*TAU

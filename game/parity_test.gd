@@ -39,6 +39,7 @@ func run():
 	assert(snap.tech<10.0)
 	# The first scene refresh spawns street travelers; advance visual time only.
 	var seen:Dictionary={}
+	var horse_positions:Dictionary={}
 	for j in 28:
 		assert(g.engine.advance(0,250)=="")
 		var rows:PackedInt32Array=g.engine.render_tiles(Rect2i(0,0,50,50),false,0)
@@ -48,6 +49,9 @@ func run():
 			var kind:String=g.art.resources[idx]
 			if rows[i+7]==6 or kind=="HorseTraffic" or kind=="Bluecar":
 				seen[kind]=true
+				if kind in ["Actor/horse-walk","Actor/carriage"] and rows[i+7]==6:
+					horse_positions[Vector4i(rows[i],rows[i+1],rows[i+4],rows[i+5])]=true
+	assert(horse_positions.size()>4,"Street horses must actually travel, not just change gait")
 	assert(not seen.has("Actor/car") and not seen.has("Bluecar"))
 	assert(seen.has("Actor/horse-walk") or seen.has("Actor/carriage") or seen.has("HorseTraffic"))
 	assert(g.map.ACTOR_MODELS["Actor/horse-walk"]!=g.map.ACTOR_MODELS["Actor/car"])
