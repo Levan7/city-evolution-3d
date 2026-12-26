@@ -1,0 +1,104 @@
+name: City Evolution 38.3 Godot 3D Linux AppImage
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux-appimage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GODOT_VERSION: "4.8"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build ccache zlib1g-dev curl unzip desktop-file-utils libgl1 libegl1 libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 libasound2t64 libpulse0
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: linux-x64-ubuntu24-ccache-${{ hashFiles('native/**') }}
+          restore-keys: linux-x64-ubuntu24-ccache-
+      - name: Compile native simulation
+        run: |
+          mkdir -p game/bin
+          ccache --max-size 400M
+          cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cmake --build build --target city_bridge --parallel 3
+          test -s game/bin/city_bridge.so
+          ldd game/bin/city_bridge.so
+          ccache --show-stats
+      - name: Install Godot and matching export templates
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl --fail --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          godot="$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          chmod +x "$godot"
+          "$godot" --version
+          echo "GODOT_EXE=$godot" >> "$GITHUB_ENV"
+          curl --fail --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.zip"
+          unzip -q "$RUNNER_TEMP/templates.zip" -d "$RUNNER_TEMP/godot-templates"
+          templates="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$templates"
+          cp -a "$RUNNER_TEMP/godot-templates/templates/." "$templates/"
+      - name: Import and test project
+        env:
+          CE_TEST_EMPTY_PROFILE: "1"
+          XDG_DATA_HOME: ${{ runner.temp }}/city-test-profile
+        run: |
+          # Keep the export templates accessible in their installed default path.
+          mkdir -p "$XDG_DATA_HOME/godot"
+          ln -s "$HOME/.local/share/godot/export_templates" "$XDG_DATA_HOME/godot/export_templates"
+          "$GODOT_EXE" --headless --path game --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/import.log"; then exit 1; fi
+          for test in click_check parity_test integration hud_test scenarios_test; do
+            timeout 180 "$GODOT_EXE" --headless --path game -s "$test.gd" 2>&1 | tee "$RUNNER_TEMP/$test.log"
+            grep -q '^PASS' "$RUNNER_TEMP/$test.log"
+            if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/$test.log"; then exit 1; fi
+          done
+      - name: Export Linux release
+        run: |
+          mkdir -p "$RUNNER_TEMP/linux-export"
+          "$GODOT_EXE" --headless --path game --export-release 'Linux x86_64' "$RUNNER_TEMP/linux-export/CityEvolution3D.x86_64"
+          test -s "$RUNNER_TEMP/linux-export/CityEvolution3D.x86_64"
+          test -s "$RUNNER_TEMP/linux-export/CityEvolution3D.pck"
+      - name: Stage and package AppImage
+        run: |
+          bash tools/linux/stage-appdir.sh "$RUNNER_TEMP/linux-export" "$RUNNER_TEMP/CityEvolution3D.AppDir"
+          desktop-file-validate "$RUNNER_TEMP/CityEvolution3D.AppDir/city-evolution-3d.desktop"
+          mkdir -p linux-release
+          curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool.AppImage"
+          curl --fail --location --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$RUNNER_TEMP/runtime-x86_64"
+          chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
+          image="linux-release/CityEvolution-38.3-Godot3D-Alpha4-Linux-x86_64.AppImage"
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool.AppImage" --no-appstream --runtime-file "$RUNNER_TEMP/runtime-x86_64" "$RUNNER_TEMP/CityEvolution3D.AppDir" "$image"
+          chmod +x "$image"
+          test -s "$image"
+          (cd linux-release && sha256sum *.AppImage > SHA256SUMS.txt)
+      - name: Smoke-test packaged AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          XDG_DATA_HOME: ${{ runner.temp }}/appimage-smoke-profile
+        run: |
+          timeout 120 linux-release/*.AppImage --headless --quit-after 30 2>&1 | tee "$RUNNER_TEMP/appimage-startup.log"
+          grep -q 'Title ready' "$RUNNER_TEMP/appimage-startup.log"
+          if grep -E 'SCRIPT ERROR|^ERROR:|ERROR:.*GDExtension' "$RUNNER_TEMP/appimage-startup.log"; then exit 1; fi
+      - name: Upload Linux AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: CityEvolution-38.3-Godot3D-Alpha4-Linux-AppImage
+          path: linux-release/
+          if-no-files-found: error

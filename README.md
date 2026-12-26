@@ -88,3 +88,23 @@ All five Linux headless suites passed, including seven scenarios and all six map
 - City Evolution by Levan7 and contributors, based on LinCity-NG and the original LinCity by I J Peters and Greg Sharp.
 - Help browser parsing adapted from [IronWolve’s LinCity-NG Godot Port v1](https://github.com/IronWolve/lincity-ng-godot-port). This project uses City Evolution’s C++ simulation.
 - The native engine retains its GPL-2.0-or-later license and author notices. See `COPYING.txt`, `COPYING-data.txt`, and `licenses/` for code, asset and dependency terms. Music includes tracks by pronobozo and Robert van Herk.
+
+## Linux AppImage workflow
+
+The Linux AppImage workflow runs independently of Windows on pushes to main,
+pull requests and manual dispatch. It builds the simulation on Ubuntu 24.04,
+runs the five headless test suites, exports Godot's Linux release, packages an
+x86-64 AppImage, and smoke-tests the packaged title screen before uploading.
+The AppImage includes the native module, Godot executable and assets; it does
+not include an editor or compiler. It targets recent Linux x86-64 systems.
+
+Download the Linux AppImage artifact from a successful Actions run, extract the
+artifact ZIP, and launch the AppImage:
+
+```sh
+chmod +x CityEvolution-38.3-Godot3D-Alpha4-Linux-x86_64.AppImage
+./CityEvolution-38.3-Godot3D-Alpha4-Linux-x86_64.AppImage
+```
+
+If FUSE mounting is unavailable, add `--appimage-extract-and-run`. The workflow
+tests headless startup, which does not establish GPU rendering parity.
