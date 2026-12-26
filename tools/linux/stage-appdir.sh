@@ -38,6 +38,6 @@ cat > "$appdir/AppRun" <<'RUN'
 set -euo pipefail
 appdir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$appdir/usr/bin"
-exec "$appdir/usr/bin/CityEvolution3D.x86_64" --main-pack "$appdir/usr/bin/CityEvolution3D.pck" "$@"
+exec "$appdir/usr/bin/CityEvolution3D.x86_64" "$@"
 RUN
 chmod +x "$appdir/AppRun"
