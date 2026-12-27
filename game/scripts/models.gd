@@ -27,6 +27,7 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 uniform float snow = 0.0;
 uniform float water_weather = 0.0;
+uniform float water_detail = 1.0;
 uniform sampler2D grass_texture : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D slate_texture : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D brick_texture : source_color, repeat_enable, filter_linear_mipmap;
@@ -83,7 +84,7 @@ void fragment(){
 		if(pigment.a>0.25 && pigment.a<0.29) retention=0.29;
 		tint=mix(tint,vec3(0.76,0.80,0.78),cover*retention);
 	}
-	if(pigment.a>0.10 && pigment.a<0.14) {
+	if(pigment.a>0.10 && pigment.a<0.14 && water_detail>0.5) {
 		float clock = TIME * (1.0 + water_weather * 0.55);
 		// World-space waves stay continuous across tile and chunk boundaries.
 		vec2 p = wp.xz;
@@ -108,6 +109,14 @@ void fragment(){
 		float shallows=1.0-smoothstep(0.03,0.43,bank);
 		tint=mix(tint,vec3(0.30,0.45,0.43),shallows*0.57);
 		if(up>0.6) tint=mix(tint,vec3(0.78,0.84,0.81),foam);
+		// Small rings on a world-space grid; each cell gets a stable phase.
+		vec2 rain_grid = wp.xz * 2.9;
+		vec2 rain_cell = floor(rain_grid);
+		float seed = fract(sin(dot(rain_cell,vec2(127.1,311.7)))*43758.5453);
+		float rain_phase = fract(clock*0.83+seed);
+		float radius = rain_phase*0.47;
+		float ring = 1.0-smoothstep(0.008,0.043,abs(length(fract(rain_grid)-vec2(0.5))-radius));
+		if(up>0.6) tint+=vec3(0.07,0.10,0.12)*ring*(1.0-rain_phase)*water_weather;
 		tint*=1.0-water_weather*0.18;
 	}
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
@@ -826,6 +835,9 @@ func moving_model(id:int,gait:int):
 				box(length*(0.12+j*0.09),0,0.031,length*0.08,width*0.65,0.062,[0xb96b46,0x6a8080,0x8b7753][j])
 			round_part(-length*0.22,0,0.12,0.025,0.02,0.10,SLATE,8)
 		return
+	if id>=316 and id<=321:
+		rail_vehicle(id)
+		return
 	var length:=0.61 if id in [302,313] else 0.38
 	var width:=0.145 if id!=313 else 0.19
 	var color:int={300:0x4a8383,302:0xb77d37,309:0xb84532,310:0xe1d9c2,311:0x345776,312:0x9c7950,313:0x497575}.get(id,0x4a8383)
@@ -836,6 +848,69 @@ func moving_model(id:int,gait:int):
 		for j in [-1,1]: wheel(j*length*0.32,side*width*0.50,0.033,0.034,0x292726)
 		box(length*0.5,side*width*0.32,0.062,0.008,0.035,0.021,0xf1df9e)
 	if id in [309,310,311]: box(0,0,0.175,0.078,0.04,0.018,0xc74b35 if id==309 else 0x3e7db1)
+
+# Historic consist models based on City Evolution's own era sprites.
+# All carriages fit within RailVisual::spacing, with wheels aligned on the track.
+func rail_vehicle(id:int):
+	var base_col:=0x302b26
+	var frame_col:=0x9c3228
+	var coach:=id in [319,320]
+	var steam:=id in [316,317]
+	box(0,0,0.041,0.78,0.198,0.059,base_col)
+	for side in [-1,1]:
+		for x in [-0.26,-0.085,0.085,0.26]:
+			wheel(x,side*0.105,0.045,0.046 if steam else 0.038,frame_col if steam else base_col)
+		if steam: box(0,side*0.114,0.043,0.48,0.014,0.016,0xb0a28b)
+	box(-0.40,0,0.063,0.045,0.052,0.035,base_col)
+	box(0.40,0,0.063,0.045,0.052,0.035,base_col)
+	if steam:
+		var body:=0x343c35 if id==316 else 0x253b36
+		# horizontal boiler, cab, running board, articulated wheels and funnel.
+		box(0.055,0,0.11,0.56,0.18,0.034,body)
+		var saved:=painting
+		painting=Transform3D(Basis(Vector3.FORWARD,-PI/2),Vector3(-0.11,0.19,0))
+		round_part(0,0,0,0.088,0.088,0.43,body,12)
+		painting=saved
+		box(-0.25,0,0.13,0.22,0.20,0.20,body)
+		for side in [-1,1]: box(-0.24,side*0.103,0.21,0.13,0.009,0.075,GLASS)
+		box(-0.25,0,0.33,0.24,0.225,0.027,SLATE)
+		round_part(0.28,0,0.24,0.032,0.038,0.115,base_col,10)
+		round_part(0.10,0,0.24,0.042,0.029,0.055,0xa78744,10)
+		box(0.37,0,0.15,0.023,0.18,0.045,frame_col)
+		box(0.38,0,0.195,0.012,0.044,0.039,GOLD)
+	elif id==321:
+		# Modern electric locomotive: long body, enclosed cab, pantograph.
+		box(0,0,0.105,0.735,0.205,0.187,0x436b79)
+		box(0,0,0.287,0.75,0.215,0.025,SLATE)
+		for side in [-1,1]:
+			box(0.23,side*0.105,0.214,0.15,0.008,0.060,GLASS)
+			box(0,side*0.109,0.157,0.73,0.009,0.025,IVORY)
+			for j in 4: box(-0.27+j*0.072,side*0.106,0.216,0.036,0.007,0.042,0x304850)
+		box(0.37,0,0.206,0.012,0.18,0.060,GLASS)
+		box(-0.12,0,0.323,0.19,0.085,0.017,SLATE)
+		for rotation in [-0.55,0.55]:
+			var saved:=painting
+			painting=Transform3D(Basis(Vector3.FORWARD,rotation),Vector3(-0.12,0.39,0))
+			box(0,0,0,0.18,0.017,0.014,SLATE)
+			painting=saved
+		box(-0.12,0,0.44,0.125,0.16,0.014,SLATE)
+	elif coach:
+		var body:=0x805638 if id==319 else 0x3e6776
+		box(0,0,0.105,0.73,0.205,0.192,body)
+		box(0,0,0.29,0.75,0.224,0.024,SLATE)
+		for side in [-1,1]:
+			for j in 5:
+				box((j-2)*0.128,side*0.105,0.202,0.086,0.007,0.063,GLASS)
+			box(0,side*0.108,0.174,0.72,0.008,0.018,IVORY)
+	else:
+		box(0,0,0.105,0.71,0.205,0.176,0x42605b)
+		box(0.20,0,0.28,0.245,0.218,0.027,SLATE)
+		box(0.34,0,0.206,0.012,0.17,0.055,GLASS)
+		for side in [-1,1]:
+			box(0.21,side*0.105,0.207,0.10,0.009,0.06,GLASS)
+			box(0,side*0.108,0.159,0.69,0.008,0.024,0xd8b346)
+			for j in 4:box(-0.25+j*0.065,side*0.107,0.216,0.027,0.006,0.045,SLATE)
+		round_part(-0.05,0,0.28,0.023,0.023,0.031,base_col,8)
 
 func effect_model(id:int,v:int):
 	if id==408:

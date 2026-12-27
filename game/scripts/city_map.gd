@@ -52,6 +52,7 @@ var last_update:=-1000
 var last_actor:=-1000
 var pick_boxes:={}
 var inspecting:=false
+var distant_overview:=false
 
 func _ready():
 	add_child(camera)
@@ -268,7 +269,7 @@ func zoom_by(factor:float,cursor:bool):
 	else:
 		var point:=get_viewport().get_mouse_position()
 		var before=ground(point)
-		distance=clampf(distance/factor,1.4,115)
+		distance=clampf(distance/factor,1.4,maxf(115.0,map_size*1.6))
 		_sync()
 		var after=ground(point)
 		if cursor and before!=null and after!=null:
@@ -359,7 +360,7 @@ func refresh_chunk(key:Vector2i):
 		if kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 
-const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Bluecar":300,"HorseTraffic":305}
+const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/steam":316,"Actor/late-steam":317,"Actor/diesel":318,"Actor/rail-coach":319,"Actor/modern-coach":320,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Bluecar":300,"HorseTraffic":305}
 
 func _traffic(region:Rect2i,wide_region:Rect2i):
 	var records:PackedInt32Array=engine.render_tiles(region,hide_buildings,layer)
@@ -403,18 +404,20 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 		var forward:=Vector3(cos(angle),0,-sin(angle))
 		var dx:=records[i+4]/128.0
 		var dz:=records[i+5]/64.0
-		var elevated:=asset=="Actor/train" and layer==3
+		var rail:bool=(records[i+6]&512)!=0
+		var elevated:bool=(records[i+6]&1024)!=0
+		if elevated: dz+=42.0/64.0 # cancel projected sprite elevation before setting real height
 		var pos:=Vector3(records[i]+dx+dz,-0.035 if boat else (0.55 if elevated else 0.053),records[i+1]+dz-dx)
 		if not boat and kind!=1: 
 			if pedestrian: pos+=forward.cross(Vector3.UP)*0.40
-			elif not elevated: pos+=forward.cross(Vector3.UP)*0.18
-		var priority:int=0 if asset in ["Actor/firetruck","Actor/ambulance","Actor/policecar","Actor/pumpwagon","Actor/bus","Actor/train"] else 1
-		actors_to_draw.append([priority,ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset,(records[i+6]&(256 if boat else 4))!=0,(records[i+6]&16)!=0])
+			elif not rail: pos+=forward.cross(Vector3.UP)*0.18
+		var priority:int=0 if rail or asset in ["Actor/firetruck","Actor/ambulance","Actor/policecar","Actor/pumpwagon","Actor/bus","Actor/train"] else 1
+		actors_to_draw.append([priority,321 if rail and asset=="Actor/train" else ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset,(records[i+6]&(256 if boat else 4))!=0,(records[i+6]&16)!=0,rail])
 	actors_to_draw.sort_custom(func(a,b):return a[0]<b[0])
 	for row in actors_to_draw:
 		var id:int=row[1]
 		var pos:Vector3=row[2]
-		if not row[4] and not row[5]:
+		if not row[4] and not row[5] and not row[9]:
 			var overlap:=false
 			for p in occupied:
 				if p.distance_squared_to(pos)<0.10: overlap=true;break
@@ -431,6 +434,12 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 		actor.position=pos
 		actor.rotation.y=row[3]
 		actor.show()
+		if id in [316,317,318]:
+			var angle:float=row[3]
+			var nozzle:=Vector3(0.28 if id!=318 else -0.05,0.36 if id!=318 else 0.32,0).rotated(Vector3.UP,angle)
+			# Animated puffs rise and spread at the locomotive's actual stack.
+			_fx(fx,400 if id!=318 else 401,int(visual_time/130.0)%8,pos+nozzle,0.50,angle)
+			fx+=1
 		if row[5] and not row[7]:
 			# The wake stays within the boat's water parcel and does not cast a shadow.
 			_fx(fx,408,int(visual_time/140.0)%6,Vector3(pos.x,-0.043,pos.z),0.8 if id==315 else 0.55,row[3])
@@ -473,6 +482,19 @@ func update_view():
 	models.mat.set_shader_parameter("dusk",darkness)
 	models.mat.set_shader_parameter("snow",snow)
 	models.mat.set_shader_parameter("water_weather",1.0 if weather==3 else (0.55 if weather==2 else 0.0))
+	models.mat.set_shader_parameter("water_detail",0.0 if camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<8.0 else 1.0)
+	var far_view:=not fly and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<=8.0 and is_instance_valid(overview)
+	if distant_overview!=far_view:
+		distant_overview=far_view
+		clear_chunks()
+		for actor in actors: actor.hide()
+		for effect in effects: effect.hide()
+		for lamp in street_lights: lamp.hide()
+		last_update=-1000
+		last_actor=-1000
+		last_region=Rect2i()
+	if is_instance_valid(overview):
+		overview.material_override.albedo_color=Color.WHITE.lerp(Color("#c7d4df"),snow*0.4) if distant_overview else Color.WHITE
 	var flags:=int(hide_buildings)+layer*2
 	if last_flags!=flags:
 		clear_chunks()
@@ -484,7 +506,7 @@ func update_view():
 		radius=clampi(ceili(4+camera.size*0.5*Vector2(view.x/view.y,1.0/sin(pitch)).length()),22,80)
 	var center:=center_tile()
 	var region:=Rect2i(center-Vector2i.ONE*radius,Vector2i.ONE*(radius*2+1)).intersection(Rect2i(0,0,map_size,map_size))
-	if region!=last_region or (dirty and t-last_update>245) or chunks.is_empty():
+	if not distant_overview and (region!=last_region or (dirty and t-last_update>245) or chunks.is_empty()):
 		var updated:=dirty and t-last_update>245
 		var first:=region.position/CHUNK
 		var last:=(region.end-Vector2i.ONE)/CHUNK
@@ -501,7 +523,7 @@ func update_view():
 			dirty=false
 			last_update=t
 		last_region=region
-	if t-last_actor>=65:
+	if not distant_overview and t-last_actor>=65:
 		var actor_radius:=mini(radius,32)
 		_traffic(Rect2i(center-Vector2i.ONE*actor_radius,Vector2i.ONE*(actor_radius*2+1)),region)
 		_update_street_lights(region)

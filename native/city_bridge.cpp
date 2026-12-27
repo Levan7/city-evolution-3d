@@ -11,6 +11,7 @@
 #include "lincity/sustainable.hpp"
 #include "lincity/modules/river_industries.hpp"
 #include "lincity/road_power.hpp"
+#include "rail_visual.hpp"
 
 #include <algorithm>
 #include <array>
@@ -153,7 +154,11 @@ class CityEvolutionEngine : public RefCounted {
         }
     }
 
+    mutable PackedByteArray normal_map_cache;
+    mutable int64_t normal_map_generation=0;
     void reset_animation() {
+        normal_map_cache=PackedByteArray();
+        ++normal_map_generation;
         animation_ms = 0;
         street_actors.clear();
         street_refresh_at = 0;
@@ -162,11 +167,7 @@ class CityEvolutionEngine : public RefCounted {
     }
 
     std::vector<MapPoint> visual_street_route(MapPoint start, unsigned seed) const {
-        if (!isStreetTile(*world,start)) return {};
-        auto route = planStreetTrip(*world,start,seed);
-        if (route.empty()) for (auto p : {start.n(),start.e(),start.s(),start.w()})
-            if (isStreetTile(*world,p)) { route.push_back(p); break; }
-        return route;
+        return continueStreetTrip(*world,start,seed);
     }
     // Vehicles occupy directed lanes, so opposing traffic can pass. A
     // follower must wait until the next segment has enough separation.
@@ -296,6 +297,7 @@ public:
         ClassDB::bind<&CityEvolutionEngine::inspect_tile>("inspect_tile", &CityEvolutionEngine::inspect_tile);
         ClassDB::bind<&CityEvolutionEngine::render_tiles>("render_tiles", &CityEvolutionEngine::render_tiles);
         ClassDB::bind<&CityEvolutionEngine::map_overlay>("map_overlay", &CityEvolutionEngine::map_overlay);
+        ClassDB::bind<&CityEvolutionEngine::map_revision>("map_revision", &CityEvolutionEngine::map_revision);
         ClassDB::bind<&CityEvolutionEngine::analysis_overlay>("analysis_overlay", &CityEvolutionEngine::analysis_overlay);
         ClassDB::bind<&CityEvolutionEngine::minimap>("minimap", &CityEvolutionEngine::minimap);
         ClassDB::bind<&CityEvolutionEngine::resident_count>("resident_count", &CityEvolutionEngine::resident_count);
@@ -455,6 +457,7 @@ public:
             entry["receives"]=receives;
             entry["supplies"]=supplies;
             entry["cost"] = group->getCosts(*world);
+            entry["tech"] = group->tech * 100.0 / MAX_TECH_LEVEL;
             Message::ptr reason;
             entry["unlocked"] = group->can_build(*world, reason);
             entry["reason"] = message_text(std::move(reason));
@@ -1014,6 +1017,24 @@ public:
             ++route_index;
             if (route.path.size() < 2 || (route.mode == TransitSystem::METRO && layer != 2)) continue;
             const int length = static_cast<int>(route.path.size()) - 1;
+            if(route.mode==TransitSystem::RAIL) {
+                const auto start=route.path.front(), end=route.path.back();
+                const unsigned seed=RailVisual::hash(unsigned(start.x+start.y*n)^unsigned(end.x+end.y*n)*2654435761u);
+                const auto era=RailVisual::era(world->tech_level,MAX_TECH_LEVEL,seed);
+                const int coaches=RailVisual::coaches(era,length);
+                const float elapsed=evolution.visualTime/(RailVisual::steam(era)?900.f:620.f)+seed%29;
+                const char* locomotive=era==RailVisual::Era::Steam?"Actor/steam":
+                    era==RailVisual::Era::LateSteam?"Actor/late-steam":
+                    era==RailVisual::Era::Diesel?"Actor/diesel":"Actor/train";
+                for(int car=0;car<=coaches;++car) {
+                    const auto pos=RailVisual::position(length,coaches,car,elapsed);
+                    // Push-pull consist: coaches stay coupled and keep their
+                    // orientation on the path even on the return journey.
+                    actor(car?(RailVisual::steam(era)?"Actor/rail-coach":"Actor/modern-coach"):locomotive,
+                          route.path[pos.segment],route.path[pos.segment+1],pos.fraction,0,512);
+                }
+                continue;
+            }
             float progress = std::fmod(evolution.visualTime / (route.mode == TransitSystem::BUS ? 650.f : 420.f)
                                        + route_index * 4.f, 2.f * length);
             const bool reverse = progress > length;
@@ -1022,7 +1043,7 @@ public:
             const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, route_index * 37);
             const char* asset = route.mode != TransitSystem::BUS ? "Actor/train" : motor ? "Actor/bus" : "Actor/carriage";
             actor(asset, route.path[step + reverse], route.path[step + !reverse],
-                reverse ? 1.f - (progress - step) : (progress - step), route.mode == TransitSystem::ELEVATED ? 42 : 0, 0);
+                reverse ? 1.f - (progress - step) : (progress - step), route.mode == TransitSystem::ELEVATED ? 42 : 0, route.mode == TransitSystem::BUS ? 0 : (512 | (route.mode == TransitSystem::ELEVATED ? 1024 : 0)));
         }
         auto boats = boat_tiles(region);
         for (int i=0;i<boats.size();i+=8)
@@ -1083,11 +1104,17 @@ public:
         return result;
     }
 
+    int64_t map_revision() const {
+        map_overlay(0);
+        return normal_map_generation;
+    }
     PackedByteArray minimap() const { return map_overlay(0); }
     PackedByteArray map_overlay(int mode) const {
         PackedByteArray result;
         if (!world) return result;
         const int n = world->map.len();
+        if(mode==0 && normal_map_cache.size()==n*n*3 && !world->isUpdated(World::Updatable::MAP))
+            return normal_map_cache;
         result.resize(n * n * 3);
         auto* pixels = result.ptrw();
         for (const auto& tile : world->map) {
@@ -1114,11 +1141,33 @@ public:
                     color=score<45?0xf24043:score<60?0xf8bc39:0x34d791;
                 }
             }
+            if(mode>=11 && mode<11+STUFF_COUNT) {
+                const auto commodity=static_cast<Commodity>(mode-11);
+                auto* building=tile.reportingConstruction;
+                const float level=building?building->tellstuff(commodity,-1):-1;
+                if(level<0) {
+                    const int grey=(((color>>16)&255)+((color>>8)&255)+(color&255))/3;
+                    color=(grey<<16)|(grey<<8)|grey;
+                } else {
+                    float fill=std::clamp(level/TRANSPORT_QUANTA,0.0f,1.0f);
+                    if(commodity==STUFF_WASTE) fill=1-fill;
+                    const auto rule=building->constructionGroup->commodityRuleCount[commodity];
+                    const float red=rule.take?std::max(0.f,1.f-2.25f*fill):0.f;
+                    const float blue=rule.give?std::max(0.f,1.f-2.25f*(1.f-fill)):0.f;
+                    const float green=1-red-blue;
+                    color=(int(255*red)<<16)|(int(255*green)<<8)|int(255*blue);
+                }
+            }
             if(mode==9 && !world->coal_survey_done) color=0;
             const int address = (tile.point.y * n + tile.point.x) * 3;
             pixels[address] = color >> 16;
             pixels[address + 1] = color >> 8;
             pixels[address + 2] = color;
+        }
+        if(mode==0) {
+            normal_map_cache=result;
+            world->clearUpdated(World::Updatable::MAP);
+            ++normal_map_generation;
         }
         return result;
     }
@@ -1136,7 +1185,7 @@ public:
             if (!value && e.fullAutonomy) e.setFullAutonomy(*world, false);
             e.mayorMode = value ? 2 : 0;
         } else if (key == "autonomy") e.setFullAutonomy(*world, value != 0);
-        else if (key == "mayor_budget") e.mayorBudget = std::clamp(value, 5000, 2000000);
+        else if (key == "mayor_budget") e.mayorBudget = std::clamp(value, 5000, 1000000);
         else if (key == "mayor_scope_city") e.setMayorScopeCity();
         else if (key == "mayor_district" && value >= 0 && value < static_cast<int>(e.districts.size())) e.setMayorScopeDistrict(value);
         else if (key == "mayor_pace") e.mayorPace = std::clamp(value, 1, 3);

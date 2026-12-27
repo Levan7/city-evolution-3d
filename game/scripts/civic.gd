@@ -140,7 +140,7 @@ func hall(tab:=0):
 			scroll_text([s.mayor_report],12,308,776,56,GOLD)
 			pair("Turn the mayor OFF" if s.mayor else "Turn the mayor ON","Full autonomy: "+onoff(s.autonomy),372,change.bind("mayor",int(not s.mayor),refresh),change.bind("autonomy",int(not s.autonomy),refresh))
 			pair("Area: "+s.mayor_scope,"Draw a work zone on the map",414,cycle_area,func():game._close_modal();game._set_tool(game.MAYOR_ZONE);game._set_district_outlines(true);game._notice("Drag a rectangle for the mayor's work area"))
-			pair("Lower plan budget" if s.plan_state==2 else "Lower annual cap: $"+str(s.mayor_budget),"Raise plan budget" if s.plan_state==2 else "Raise annual cap: $"+str(s.mayor_budget),451,mayor_cap.bind(-1),mayor_cap.bind(1))
+			pair("Lower plan budget" if s.plan_state==2 else ("Annual cap inactive (full control)" if s.autonomy else "Lower annual cap: $"+str(s.mayor_budget)),"Raise plan budget" if s.plan_state==2 else ("Uses cash minus reserve" if s.autonomy else "Raise annual cap: $"+str(s.mayor_budget)),451,mayor_cap.bind(-1),mayor_cap.bind(1))
 			pair("Pace: "+pace,"Roads: "+toggle(s.mayor_roads),488,change.bind("mayor_pace",s.mayor_pace%3+1,refresh),change.bind("mayor_roads",int(not s.mayor_roads),refresh))
 			pair("Basic services: "+toggle(s.mayor_services),"Parks: "+toggle(s.mayor_parks),525,change.bind("mayor_services",int(not s.mayor_services),refresh),change.bind("mayor_parks",int(not s.mayor_parks),refresh))
 		4:
@@ -192,7 +192,9 @@ func mayor_cap(direction:int):
 	if data.plan_state==2:
 		change("plan_budget",direction*maxi(5000,data.plan_budget/10),hall.bind(3))
 		return
-	if data.autonomy:return
+	if data.autonomy:
+		game._notice("Annual cap applies in limited control. Full autonomy uses cash minus its reserve.")
+		return
 	var choices:=[5000,10000,25000,50000,100000,250000,500000,1000000]
 	var value:int=data.mayor_budget
 	if direction<0:choices.reverse()
@@ -304,7 +306,8 @@ func map_overlays():
 	label("Select a view below. Choose Normal view to clear the overlay.",16,47,628,30,17,FAINT)
 	var names:=["Normal view","Property prices • red below $606, green $1,000+ per tile","Development • red L1, yellow L2, green L3","Goods • red below target, green supplied","Labor • red below target, green staffed","Power • red homes without electricity","Pollution • green below 50, red at 200+"]
 	for i in names.size():button(names[i],35,83+i*44,590,39,choose_view.bind(i))
-	button("Hide district outlines" if game.map.show_districts else "Show district outlines",35,399,590,39,func():game._set_district_outlines(not game.map.show_districts);game._close_modal())
+	button("Hide district outlines" if game.map.show_districts else "Show district outlines",35,399,290,39,func():game._set_district_outlines(not game.map.show_districts);game._close_modal())
+	button("Commodity stock maps",335,399,290,39,func():game._close_modal();game._commodity_map())
 
 func choose_view(index:int):
 	game._close_modal()

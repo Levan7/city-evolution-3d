@@ -56,3 +56,11 @@ if(WIN32 AND MINGW)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_options(city_bridge PRIVATE -Wl,--exclude-libs,ALL)
 endif()
+
+# Regression: construct every catalogue group with valid prerequisites and tick
+# the same core used by the GDExtension.
+add_executable(catalogue_smoke tests/catalogue_smoke.cpp)
+target_link_libraries(catalogue_smoke PRIVATE city_core)
+if(WIN32 AND MINGW)
+  target_link_options(catalogue_smoke PRIVATE -static -static-libgcc -static-libstdc++)
+endif()

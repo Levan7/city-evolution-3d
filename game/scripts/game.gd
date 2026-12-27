@@ -20,6 +20,7 @@ const TOOLS := {"Tools": [0, -1, -2, -3], "Homes": [4, 36, 37, 38, 39, 40, 64, 6
 const CATEGORIES := {"Tools": "images/readable/BPPointerButton-category.png", "Homes": "images/readable/BPResidenceButton-category.png", "Food": "images/readable/BPFarmButton-category.png", "Services": "images/readable/BPSchoolButton-category.png", "Streets": "images/readable/BPTransportButton-category.png", "Buses": "images/readable/BPBusButton-category.png", "Rail": "images/readable/BPRailButton-category.png", "Metro": "images/readable/BPMetroButton-category.png", "Elevated": "images/readable/BPElevatedButton-category.png", "Freight": "images/readable/BPFreightButton-category.png", "Power": "images/readable/BPPowerButton-category.png", "Mining": "images/readable/BPMiningButton-category.png", "Industry": "images/readable/BPIndustryButton-category.png", "Land": "images/readable/BPLandButton-category.png", "Civic": "images/readable/BPCivicButton-category.png"}
 const ICONS := {0: 'images/readable/BPMPointerButton-building.png', -1: 'images/readable/BPMBullDozeButton-building.png', -2: 'images/readable/BPMWaterButton-building.png', -3: 'images/readable/BPMEvacuateButton-building.png', 4: 'images/readable/BPMResidence1Button-building.png', 36: 'images/readable/BPMResidence2Button-building.png', 37: 'images/readable/BPMResidence3Button-building.png', 38: 'images/readable/BPMResidence4Button-building.png', 39: 'images/readable/BPMResidence5Button-building.png', 40: 'images/readable/BPMResidence6Button-building.png', 64: 'images/catalog/BuildIvory.png', 65: 'images/catalog/BuildBrick.png', 66: 'images/catalog/BuildSand.png', 101: 'images/tiles/dacha.png', 102: 'images/tiles/villa.png', 103: 'images/tiles/luxuryhome.png', 104: 'images/tiles/residentialtower.png', 106: 'images/tiles/gothic-home.png', 6: 'images/readable/BPMMarketButton-building.png', 5: 'images/readable/BPMFarmButton-building.png', 41: 'images/readable/BPMWaterwellButton-building.png', 53: 'images/readable/BPMCafeButton-building.png', 54: 'images/readable/BPMFoodHallButton-building.png', 79: 'images/tiles/fishing-station.png', 93: 'images/tiles/city-vineyard.png', 94: 'images/tiles/city-winery.png', 95: 'images/tiles/sparkling-cellar.png', 96: 'images/tiles/city-distillery.png', 26: 'images/readable/BPMSchoolButton-building.png', 13: 'images/readable/BPMUniversityButton-building.png', 30: 'images/readable/BPMFireButton-building.png', 22: 'images/readable/BPMHealthButton-building.png', 31: 'images/tiles/lower-revamp10-sports-00.png', 63: 'images/catalog/BuildPolice.png', 70: 'images/tiles/football-stadium.png', 88: 'images/tiles/regional-hospital.png', 89: 'images/tiles/university-campus.png', 7: 'images/readable/BPMTrackButton-building.png', 11: 'images/readable/BPMStreetButton-building.png', 85: 'images/tiles/ev-charging.png', 55: 'images/readable/BPMBusStopButton-building.png', 56: 'images/readable/BPMBusTerminalButton-building.png', 9: 'images/readable/BPMRailButton-building.png', 57: 'images/readable/BPMRailStationButton-building.png', 60: 'images/readable/BPMMetroTrackButton-building.png', 58: 'images/readable/BPMMetroStationButton-building.png', 61: 'images/readable/BPMElevatedTrackButton-building.png', 59: 'images/readable/BPMElevatedStationButton-building.png', 17: 'images/readable/BPMPortButton-building.png', 51: 'images/readable/BPMWarehouseButton-building.png', 71: 'images/tiles/large-warehouse.png', 87: 'images/tiles/delivery-hub.png', 1: 'images/readable/BPMPowerLineButton-building.png', 10: 'images/readable/BPMCoalPSButton-building.png', 2: 'images/readable/BPMSolarPSButton-building.png', 3: 'images/readable/BPMSubstationButton-building.png', 24: 'images/tiles/windmill1w.png', 74: 'images/tiles/nuclear-power.png', 49: 'images/tiles/art01-scale-wind-turbine-00.png', 82: 'images/tiles/utility-solar-farm.png', 83: 'images/tiles/grid-battery.png', 8: 'images/readable/BPMCoalButton-building.png', 15: 'images/readable/BPMOreButton-building.png', 97: 'images/tiles/gold-mine.png', 98: 'images/tiles/oil-well.png', 29: 'images/readable/BPMPotteryButton-building.png', 27: 'images/readable/BPMBlacksmithButton-building.png', 28: 'images/readable/BPMMillButton-building.png', 12: 'images/readable/BPMLIndustryButton-building.png', 18: 'images/readable/BPMHIndustryButton-building.png', 52: 'images/readable/BPMTechCampusButton-building.png', 67: 'images/catalog/BuildGlass.png', 68: 'images/catalog/BuildBronze.png', 69: 'images/catalog/BuildDeco.png', 72: 'images/tiles/computer-factory.png', 73: 'images/tiles/car-factory.png', 86: 'images/tiles/data-center.png', 99: 'images/tiles/oil-refinery.png', 100: 'images/tiles/jewelry-shop.png', 19: 'images/readable/BPMParkButton-building.png', 16: 'images/readable/BPMTipButton-building.png', 20: 'images/readable/BPMRecycleButton-building.png', 14: 'images/readable/BPMCommuneButton-building.png', 75: 'images/readable/BPMCityParkButton-building.png', 80: 'images/tiles/wood-farm.png', 81: 'images/tiles/lumber-sawmill.png', 84: 'images/tiles/waste-energy.png', 25: 'images/readable/BPMMonumentButton-building.png', 23: 'images/readable/BPMRocketButton-building.png', 62: 'images/help-art01/GeorgianChurch-icon.png', 76: 'images/tiles/airport.png', 77: 'images/tiles/racing-circuit.png', 78: 'images/tiles/amusement-park.png', 90: 'images/tiles/city-hotel.png', 91: 'images/tiles/convention-center.png', 92: 'images/tiles/city-museum.png', 105: 'images/tiles/cinema.png', 107: 'images/tiles/gothic-city-hall.png', 108: 'images/tiles/parliament.png', 109: 'images/tiles/courthouse.png', 110: 'images/tiles/municipal-bank.png'}
 const CAPTIONS := {64: ['Ivory homes', 12, 52, 52, 53], 65: ['Brick homes', 12, 52, 52, 53], 66: ['Sand homes', 12, 52, 52, 53], 101: ['Dacha', 10, 54, 46, 51], 102: ['Villa', 10, 54, 46, 51], 103: ['Luxury apts.', 10, 54, 46, 51], 104: ['Residential tower', 10, 54, 46, 51], 106: ['Gothic home', 10, 54, 46, 51], 79: ['Fishing dock', 11, 54, 48, 53], 93: ['Vineyard', 11, 54, 48, 53], 94: ['Winery', 11, 54, 48, 53], 95: ['Sparkling wine', 10, 54, 48, 53], 96: ['Distillery', 11, 54, 48, 53], 31: ['Sports Palace', 10, 54, 48, 53], 63: ['Police', 12, 52, 52, 53], 70: ['Football stadium', 10, 42, 42, 44], 88: ['Hospital', 11, 54, 48, 53], 89: ['Adv. campus', 11, 54, 48, 53], 85: ['EV charging', 11, 54, 48, 53], 71: ['Distribution ctr.', 10, 42, 42, 44], 87: ['Delivery hub', 11, 54, 48, 53], 24: ['Local windmill', 11, 52, 52, 53], 74: ['Nuclear power', 11, 52, 52, 53], 49: ['Grid turbine', 11, 52, 52, 53], 82: ['Solar farm', 11, 54, 48, 53], 83: ['Grid battery', 11, 54, 48, 53], 97: ['Gold mine', 11, 54, 48, 53], 98: ['Oil well', 11, 54, 48, 53], 67: ['Glass offices', 12, 52, 52, 53], 68: ['Bronze offices', 12, 52, 52, 53], 69: ['Art Deco', 12, 52, 52, 53], 72: ['Computer factory', 10, 42, 42, 44], 73: ['Car factory', 11, 52, 52, 53], 86: ['Data center', 11, 54, 48, 53], 99: ['Oil refinery', 11, 54, 48, 53], 100: ['Jewelry shop', 11, 54, 48, 53], 80: ['Wood farm', 11, 54, 48, 53], 81: ['Sawmill', 11, 54, 48, 53], 84: ['Waste power', 11, 54, 48, 53], 62: ['Church', 12, 52, 52, 53], 76: ['Airport', 10, 70, 50, 53], 77: ['Grand Prix circuit', 10, 70, 50, 53], 78: ['Amusement park', 10, 70, 50, 53], 90: ['Hotel', 11, 54, 48, 53], 91: ['Convention', 11, 54, 48, 53], 92: ['Museum', 11, 54, 48, 53], 105: ['Cinema', 10, 54, 46, 51], 107: ['City hall', 10, 54, 46, 51], 108: ['Parliament', 10, 54, 46, 51], 109: ['Courthouse', 10, 54, 46, 51], 110: ['Municipal bank', 10, 54, 46, 51]}
+const COMMODITY_MAPS := ["Food","Labor","Coal","Goods","Ore","Steel","Waste","Low-voltage power","High-voltage power","Water","Timber","Grapes","Wine","Sparkling wine","Spirits","Computers","Gold","Crude oil","Fuel gas"]
 const SPEED_LABELS := ["Pause", "Play", "Fast", "Max"]
 const SPEEDS := [0.0, 10.0, 26.0, 55.0]
 const DISTRICT_NAMES := ["Industrial", "Technology", "Farming", "Trade", "University", "Gentrification", "Heritage", "Residential"]
@@ -62,6 +63,8 @@ var build_panel: Panel
 
 var desktop_data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/desktop.json"))
 var overlay_index:=0
+var commodity_map_index:=-1
+var overview_generation:=-1
 var detail_index:=0
 
 var config := ConfigFile.new()
@@ -72,8 +75,8 @@ var track := 0
 var playlist := AMBIENT
 var sound_on := true
 var music_on := true
-var music_volume := 85
-var effects_volume := 80
+var music_volume := 80
+var effects_volume := 100
 var last_flash := -1
 var previous_weather := 0
 var audio_available := true
@@ -132,14 +135,21 @@ func _ready() -> void:
 	audio_available = DisplayServer.get_name() != "headless"
 	get_window().min_size = Vector2i(960, 640)
 	config.load("user://preferences.cfg")
+	if DisplayServer.get_name()!="headless":
+		var saved_size:Vector2i=config.get_value("video","window_size",get_window().size)
+		if saved_size.x>=960 and saved_size.y>=640:
+			get_window().size=saved_size
+		if config.get_value("video","fullscreen",false):
+			get_window().mode=Window.MODE_FULLSCREEN
 	show_fps=bool(config.get_value("video","fps",false))
 	shadow_quality=clampi(int(config.get_value("video","shadow_quality",2)),0,2)
 	sound_on = config.get_value("audio", "effects", true)
 	playlist = CLASSIC if config.get_value("audio","classic",false) else AMBIENT
 	music_on = config.get_value("audio", "music", true)
-	music_volume = clampi(int(config.get_value("audio", "music_volume", 85)),0,100)
+	music_volume = clampi(int(config.get_value("audio", "music_volume", 80)),0,100)
 	track = posmod(int(config.get_value("audio","track",0)),playlist.size())
-	effects_volume = config.get_value("audio", "effects_volume", 80)
+	effects_volume = config.get_value("audio", "effects_volume", 100)
+	_install_output_limiter()
 	add_child(sound)
 	add_child(rain)
 	add_child(music)
@@ -241,7 +251,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 38 Hotfix 3   ·   3D Alpha 7",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 8",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -451,6 +461,11 @@ func _map_mode(index:int):
 	if index==9:
 		_offer_survey(8,true)
 
+func _commodity_map():
+	commodity_map_index=posmod(commodity_map_index+1,COMMODITY_MAPS.size())
+	_map_mode(11+commodity_map_index)
+	_notice("Commodity map: "+COMMODITY_MAPS[commodity_map_index])
+
 func _analysis_layer(index:int):
 	analysis_layer=index
 	property_map=index==1
@@ -482,6 +497,8 @@ func _turn(index:int):
 func _report():
 	if stats.is_empty(): return
 	map_info.text="%d × %d   ·   %s residents   ·   %s"%[stats.size,stats.size,_comma(engine.resident_count()),WEATHER[clampi(stats.weather,0,4)]]
+	if overlay_index>=11 and overlay_index<11+COMMODITY_MAPS.size():
+		map_info.text="Commodity: "+COMMODITY_MAPS[overlay_index-11]+" · 0 to cycle"
 	if showing_height and map.hover.x>=0:
 		map_info.text="Tile %d, %d   ·   Height %s"%[map.hover.x,map.hover.y,engine.inspect_tile(map.hover).get("altitude","—")]
 	if tabs.size()==4:
@@ -790,6 +807,10 @@ func _open_options():
 	_desktop("options")
 
 func _save_preferences() -> void:
+	if DisplayServer.get_name()!="headless":
+		config.set_value("video","fullscreen",get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN])
+		if get_window().mode==Window.MODE_WINDOWED:
+			config.set_value("video","window_size",get_window().size)
 	config.set_value("video","fps",show_fps)
 	config.set_value("video","shadow_quality",shadow_quality)
 	config.set_value("audio","classic",playlist==CLASSIC)
@@ -798,7 +819,8 @@ func _save_preferences() -> void:
 	config.set_value("audio", "music", music_on)
 	config.set_value("audio", "music_volume", music_volume)
 	config.set_value("audio", "effects_volume", effects_volume)
-	config.save("user://preferences.cfg")
+	if config.save("user://preferences.cfg")!=OK:
+		push_warning("Could not write preferences.cfg")
 
 
 func _open_controls() -> void:
@@ -816,9 +838,10 @@ func _open_controls() -> void:
 		"Screen edge  ·  Scroll; Ctrl while dragging  ·  Switch route bend",
 		"Space  ·  Pause or resume the simulation",
 		"F1  ·  Help browser    F10  ·  FPS counter",
-		"F7  ·  Cycle sky (automatic / day / night)",
+		"F6  ·  City Hall    F7  ·  Budget    Shift + F7  ·  Cycle sky",
+		"1–9  ·  Map overlays    0  ·  Commodity map    `  ·  Normal map    B  ·  Bulldoze",
 		"F8  ·  Cycle shadows (off / medium / high)",
-		"F5 / F9  ·  Quick save or quick load",
+		"F5 or F12 / F9  ·  Quick save or quick load",
 		"Esc  ·  Close panel or open city menu",
 		"H  ·  Hide or show large buildings",
 	]:
@@ -858,6 +881,8 @@ func _refresh_catalogue(announce: bool) -> void:
 
 func _build_button_status(button: Button, item: Dictionary) -> void:
 	button.tooltip_text = "%s · %d × %d · $%s" % [item.name,item.size,item.size,_comma(item.cost)]
+	if item.has("tech"):
+		button.tooltip_text+=" · Tech %.1f%%"%item.tech
 	if not item.unlocked and not str(item.reason).is_empty():
 		button.tooltip_text += "\n" + item.reason
 	if item.id==19: button.tooltip_text+="\nShift + click for Park (Pond)"
@@ -1145,7 +1170,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_close_modal()
 			elif build_panel.visible:
 				build_panel.hide()
-			elif current_tool in [MAYOR_ZONE, DISTRICT_ZONE, PARK]:
+			elif current_tool!=QUERY:
 				_set_tool(QUERY)
 			else:
 				_open_pause_menu()
@@ -1172,9 +1197,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				if map.fly: map.toggle_fly()
 				_open_help()
 			KEY_SPACE: _set_speed(last_speed if speed == 0 else 0)
+			KEY_F6: _open_mayor()
 			KEY_F7:
-				engine.set_policy("sky",(int(engine.snapshot().sky_mode)+1)%3)
-				_notice("Sky: "+["Automatic cycle","Permanent day","Permanent night"][int(engine.snapshot().sky_mode)])
+				if event.shift_pressed:
+					engine.set_policy("sky",(int(engine.snapshot().sky_mode)+1)%3)
+					_notice("Sky: "+["Automatic cycle","Permanent day","Permanent night"][int(engine.snapshot().sky_mode)])
+				else: _open_budget()
+			KEY_B: _set_tool(BULLDOZE)
+			KEY_QUOTELEFT: _map_mode(0)
+			KEY_0: _commodity_map()
+			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9:
+				_map_mode(event.keycode-KEY_0)
 			KEY_F8:
 				shadow_quality=(shadow_quality+1)%3
 				_apply_shadow_quality()
@@ -1184,7 +1217,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_fps=not show_fps
 				fps_label.visible=show_fps
 				_save_preferences()
-			KEY_F5: _save_city(QUICK_SAVE)
+			KEY_F5,KEY_F12: _save_city(QUICK_SAVE)
 			KEY_F9:
 				if map.fly: map.toggle_fly()
 				if FileAccess.file_exists(QUICK_SAVE):
@@ -1341,7 +1374,7 @@ func _use_tool(tile: Vector2i, id: int, quiet := false) -> void:
 	var error: String = engine.edit_tile(id, tile, map.layer)
 	if error.is_empty():
 		if not quiet:
-			_effect("Build1.wav" if id > 0 else "Click.wav", -11.0)
+			_effect("Build1.wav" if id > 0 or id==FLOOD else "Click.wav", -11.0)
 		map.mark_dirty()
 		if tile == selected:
 			_refresh_inspector()
@@ -1382,11 +1415,14 @@ func _refresh_hud(refresh_map: bool) -> void:
 			var overlay:PackedByteArray=engine.analysis_overlay(analysis_layer)
 			var overlay_image:=Image.create_from_data(stats.size,stats.size,false,Image.FORMAT_RGBA8,overlay)
 			map.set_property_overlay(ImageTexture.create_from_image(overlay_image))
-		if overlay_index==0:
+		var generation:int=engine.map_revision()
+		if generation!=overview_generation or not is_instance_valid(map.overview):
+			overview_generation=generation
+			var overview_image:Image=image if overlay_index==0 else Image.create_from_data(stats.size,stats.size,false,Image.FORMAT_RGB8,engine.map_overlay(0))
 			if is_instance_valid(map.overview) and map.overview.material_override.albedo_texture.get_width()==stats.size:
-				map.overview.material_override.albedo_texture.update(image)
+				map.overview.material_override.albedo_texture.update(overview_image)
 			else:
-				map.set_overview(ImageTexture.create_from_image(image))
+				map.set_overview(ImageTexture.create_from_image(overview_image))
 
 
 func _minimap_input(event: InputEvent) -> void:
@@ -1724,6 +1760,16 @@ func _open_weather() -> void:
 func _audio_slider(container: Control, caption: String, amount: int, action: Callable) -> void:
 	_percent_slider(container, caption, amount, 100, 5, action)
 
+
+func _install_output_limiter():
+	# Preserve user gains and prevent coincident music/weather/FX peaks clipping.
+	# Install once even if the scene is recreated.
+	for i in AudioServer.get_bus_effect_count(0):
+		if AudioServer.get_bus_effect(0,i) is AudioEffectHardLimiter:
+			return
+	var limiter:=AudioEffectHardLimiter.new()
+	limiter.ceiling_db=-0.5
+	AudioServer.add_bus_effect(0,limiter)
 
 func _gain(level: int) -> float:
 	return -80.0 if level == 0 else linear_to_db(level / 100.0)

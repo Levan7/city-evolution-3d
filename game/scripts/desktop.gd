@@ -72,7 +72,27 @@ func setup(g,which:String):
 			credits.add_theme_font_size_override("normal_font_size",20)
 			act("AboutCreditsButton")
 		"newgame":
-			fields.WithVillage.button_pressed=true
+			land=clampi(int(game.config.get_value("world","land",0)),0,LANDS.size()-1)
+			scenario=clampi(int(game.config.get_value("world","scenario",-1)),-1,SCENARIOS.size()-1)
+			goal=clampi(int(game.config.get_value("world","goal",0)),0,game.GOALS.size()-1)
+			world_seed=clampi(int(game.config.get_value("world","seed",world_seed)),0,4294967295)
+			fields.WithVillage.button_pressed=bool(game.config.get_value("world","village",true))
+			fields.WithoutTrees.button_pressed=bool(game.config.get_value("world","without_trees",false))
+			var seed_button:Button=fields.WorldSeed
+			var seed_field:=LineEdit.new()
+			seed_field.placeholder_text="World seed"
+			seed_field.max_length=10
+			seed_field.text=str(world_seed)
+			game._place(holder,seed_field,Rect2(seed_button.position,Vector2(179,44)))
+			fields.WorldSeedInput=seed_field
+			seed_field.name="WorldSeedInput"
+			seed_button.position.x+=185
+			seed_button.size.x=95
+			seed_button.toggle_mode=false
+			seed_field.text_changed.connect(func(value:String):
+				if value.is_valid_int() and int(value)>=0 and int(value)<=4294967295:
+					world_seed=int(value)
+					_persist_world())
 			for i in SCENARIOS.size(): fields["File"+str(i)].text=SCENARIOS[i].replace("_"," ").replace("-"," ").capitalize()
 			world()
 		"options":
@@ -119,10 +139,17 @@ func world():
 	for k in ["MapSizePrev","MapSizeNext","WithVillage","WithoutTrees","WorldSeed","WorldGoal"]:
 		fields[k].disabled=scenario>=0 or (land==4 and k in ["WithVillage","WithoutTrees"])
 	fields.MapSizeParagraph.text="%s  %d × %d"%[["Small","Medium-small","Medium","Large","Very large","Huge"][size_index],n,n]
-	fields.WorldSeed.text="Seed %d · Shuffle"%world_seed
+	fields.WorldSeed.text="Shuffle"
+	fields.WorldSeedInput.editable=scenario<0
 	fields.WorldGoal.text=game.GOALS[goal]
 	fields.StartButton.text="Open city" if scenario>=0 else "Create World"
-	fields.WorldSetupSummary.text="Ready-made city. World settings come from the scenario." if scenario>=0 else ("Start with a village." if fields.WithVillage.button_pressed else "Empty world. Start with $200,000.")
+	fields.WorldSetupSummary.text="Ready-made city. World settings come from the scenario." if scenario>=0 else ("Starter village. Start with $100,000." if land!=4 and fields.WithVillage.button_pressed else "Empty world. Start with $200,000.")
+
+func _persist_world():
+	var values={"size_index":size_index,"land":land,"scenario":scenario,"goal":goal,"seed":world_seed,"village":fields.WithVillage.button_pressed,"without_trees":fields.WithoutTrees.button_pressed}
+	for key in values:
+		game.config.set_value("world",key,values[key])
+	game._save_preferences()
 
 func settings():
 	fields.BackgroundMusic.set_pressed_no_signal(game.music_on)
@@ -156,12 +183,22 @@ func act(id:String):
 			size_index=posmod(size_index+step,game.SIZES.size())
 			game.config.set_value("world","size_index",size_index)
 			game._save_preferences()
-		elif id=="WorldSeed": world_seed=randi()
+		elif id=="WorldSeed":
+			world_seed=randi()
+			fields.WorldSeedInput.text=str(world_seed)
 		elif id=="WorldGoal": goal=(goal+1)%game.GOALS.size()
 		elif id=="StartButton":
+			if scenario<0:
+				var value:String=fields.WorldSeedInput.text
+				if not value.is_valid_int() or int(value)<0 or int(value)>4294967295:
+					fields.WorldSetupSummary.text="Enter a seed from 0 to 4294967295."
+					return
+				world_seed=int(value)
+			_persist_world()
 			if scenario>=0: game._open_scenario(SCENARIOS[scenario])
 			else: game._start_city("Creating city…","Could not create city",game.engine.new_city.bind(land,game.SIZES[size_index],fields.WithVillage.button_pressed,fields.WithoutTrees.button_pressed,world_seed,goal))
 			return
+		_persist_world()
 		world()
 	elif page=="options":
 		match id:
