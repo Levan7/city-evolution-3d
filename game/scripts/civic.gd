@@ -125,12 +125,12 @@ func hall(tab:=0):
 			pair("New zone type: "+game.DISTRICT_NAMES[game.district_type-1],"Draw zone on the map",411,func():game.district_type=game.district_type%game.DISTRICT_NAMES.size()+1;refresh.call(),func():game._begin_property_zone(game.district_type))
 			pair("< Previous district","Next district >",449,func():selection=maxi(0,selection-1);refresh.call(),func():selection=mini(districts.size()-1,selection+1);refresh.call())
 			pair("Rename (type the name)","Make selected this type",487,func():if not d.is_empty(): rename_district(d),func():if not d.is_empty():game.engine.edit_district(selection,game.district_type,d.name);sync_districts())
-			pair("Delete selected district","Hide district outlines" if game.map.show_districts else "Show district outlines",525,func():if not d.is_empty():game.engine.edit_district(selection,0,"");sync_districts(),func():game.map.show_districts=not game.map.show_districts;sync_districts())
+			pair("Delete selected district","Hide district outlines" if game.map.show_districts else "Show district outlines",525,func():if not d.is_empty():game.engine.edit_district(selection,0,"");sync_districts(),func():game._set_district_outlines(not game.map.show_districts);sync_districts())
 		2:
 			scroll_text(Array(game.engine.plan_lines()),12,190,776,230,BLUE)
 			var step:=maxi(5000,s.plan_budget/10)
-			pair("Approve plan" if s.plan_state==1 else ("Plan is running" if s.plan_state==2 else "Approve plan (none yet)"),"Reject plan" if s.plan_state==1 else "Reject plan (none yet)",438,change.bind("plan_action",0,refresh),change.bind("plan_action",1,refresh))
-			pair(("Focus: " if s.plan_state==1 else "Focus locked: ")+s.plan_focus,"Auto-approve plans: "+("on" if s.plan_auto else "off"),478,change.bind("plan_action",2,refresh),change.bind("plan_auto",int(not s.plan_auto),refresh))
+			pair("Approve plan" if s.plan_state==1 else ("Plan is running" if s.plan_state==2 else "Approve plan (none yet)"),"Reject plan" if s.plan_state==1 else ("Reject plan (already running)" if s.plan_state==2 else "Reject plan (none yet)"),438,change.bind("plan_action",0,refresh),change.bind("plan_action",1,refresh))
+			pair(("Change focus: " if s.plan_state==1 else "Focus locked: ")+s.plan_focus,"Auto-approve plans: "+(("on" if s.mayor else "paused") if s.plan_auto else "off"),478,change.bind("plan_action",2,refresh),change.bind("plan_auto",int(not s.plan_auto),refresh))
 			pair("Budget -10%","Budget +10%",518,change.bind("plan_budget",-step,refresh),change.bind("plan_budget",step,refresh))
 		3:
 			var pace:String=["careful","normal","fast"][clampi(s.mayor_pace-1,0,2)]
@@ -139,7 +139,7 @@ func hall(tab:=0):
 			label("Budget: $%d a year (spent $%d). Pace %s. Cash reserve $%s."%[s.mayor_budget,s.mayor_spent,pace,game._comma(s.reserve)],12,264,776,45,17,FAINT,true)
 			scroll_text([s.mayor_report],12,308,776,56,GOLD)
 			pair("Turn the mayor OFF" if s.mayor else "Turn the mayor ON","Full autonomy: "+onoff(s.autonomy),372,change.bind("mayor",int(not s.mayor),refresh),change.bind("autonomy",int(not s.autonomy),refresh))
-			pair("Area: "+s.mayor_scope,"Draw a work zone on the map",414,cycle_area,func():game._close_modal();game._set_tool(game.MAYOR_ZONE);game._notice("Drag a rectangle for the mayor's work area"))
+			pair("Area: "+s.mayor_scope,"Draw a work zone on the map",414,cycle_area,func():game._close_modal();game._set_tool(game.MAYOR_ZONE);game._set_district_outlines(true);game._notice("Drag a rectangle for the mayor's work area"))
 			pair("Lower plan budget" if s.plan_state==2 else "Lower annual cap: $"+str(s.mayor_budget),"Raise plan budget" if s.plan_state==2 else "Raise annual cap: $"+str(s.mayor_budget),451,mayor_cap.bind(-1),mayor_cap.bind(1))
 			pair("Pace: "+pace,"Roads: "+toggle(s.mayor_roads),488,change.bind("mayor_pace",s.mayor_pace%3+1,refresh),change.bind("mayor_roads",int(not s.mayor_roads),refresh))
 			pair("Basic services: "+toggle(s.mayor_services),"Parks: "+toggle(s.mayor_parks),525,change.bind("mayor_services",int(not s.mayor_services),refresh),change.bind("mayor_parks",int(not s.mayor_parks),refresh))
@@ -173,6 +173,7 @@ func rename_district(d:Dictionary):
 	field.text_submitted.connect(func(_value):save.call())
 	content.add_child(UI.button("Save",save))
 	field.grab_focus()
+	field.select_all()
 
 func sync_districts():
 	game.map.districts=game.engine.districts()
@@ -292,7 +293,7 @@ func map_overlays():
 	label("Select a view below. Choose Normal view to clear the overlay.",16,47,628,30,17,FAINT)
 	var names:=["Normal view","Property prices • red below $606, green $1,000+ per tile","Development • red L1, yellow L2, green L3","Goods • red below target, green supplied","Labor • red below target, green staffed","Power • red homes without electricity","Pollution • green below 50, red at 200+"]
 	for i in names.size():button(names[i],35,83+i*44,590,39,choose_view.bind(i))
-	button("Hide district outlines" if game.map.show_districts else "Show district outlines",35,399,590,39,func():game.map.show_districts=not game.map.show_districts;game._close_modal())
+	button("Hide district outlines" if game.map.show_districts else "Show district outlines",35,399,590,39,func():game._set_district_outlines(not game.map.show_districts);game._close_modal())
 
 func choose_view(index:int):
 	game._close_modal()

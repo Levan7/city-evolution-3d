@@ -33,11 +33,12 @@ Icon=city-evolution-3d
 Terminal=false
 Categories=Game;Simulation;
 DESKTOP
+install -m 755 "$root/tools/linux/launch-godot.sh" "$appdir/usr/bin/launch-godot.sh"
 cat > "$appdir/AppRun" <<'RUN'
 #!/usr/bin/env bash
 set -euo pipefail
 appdir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$appdir/usr/bin"
-exec "$appdir/usr/bin/CityEvolution3D.x86_64" "$@"
+exec "$appdir/usr/bin/launch-godot.sh" "$appdir/usr/bin/CityEvolution3D.x86_64" "$@"
 RUN
 chmod +x "$appdir/AppRun"

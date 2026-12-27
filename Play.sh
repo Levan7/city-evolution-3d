@@ -24,4 +24,4 @@ if [ ! -f game/.godot/extension_list.cfg ] || [ ! -e game/.godot/.ce-imported ];
   fi
   touch game/.godot/.ce-imported
 fi
-exec "$engine" --path game "$@"
+exec bash tools/linux/launch-godot.sh "$engine" --path game "$@"

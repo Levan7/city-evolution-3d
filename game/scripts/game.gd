@@ -132,6 +132,8 @@ func _ready() -> void:
 	audio_available = DisplayServer.get_name() != "headless"
 	get_window().min_size = Vector2i(960, 640)
 	config.load("user://preferences.cfg")
+	show_fps=bool(config.get_value("video","fps",false))
+	shadow_quality=clampi(int(config.get_value("video","shadow_quality",2)),0,2)
 	sound_on = config.get_value("audio", "effects", true)
 	playlist = CLASSIC if config.get_value("audio","classic",false) else AMBIENT
 	music_on = config.get_value("audio", "music", true)
@@ -236,7 +238,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 38 Hotfix 3   ·   3D Alpha 5",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 38 Hotfix 3   ·   3D Alpha 6",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -278,7 +280,12 @@ func _about():
 
 var cash: Label
 var map_info: Label
-var map_report: Label
+var map_report: Control
+var finance_page:=0
+var fps_label:Label
+var show_fps:=false
+var shadow_quality:=2
+var fps_sample_elapsed:=0.0
 var showing_height := false
 var category_buttons := {}
 var drawer := ""
@@ -357,6 +364,9 @@ func _build_hud() -> void:
 	_place(hud,right,Rect2(-200,4,200,80),Control.PRESET_TOP_RIGHT)
 	_key(right,Rect2(0,0,200,36),"Mayor",_open_mayor.bind(3))
 	_key(right,Rect2(0,44,200,36),"Transport report",_open_transit)
+	fps_label=_text(right,Rect2(84,82,112,23),"",14)
+	fps_label.add_theme_color_override("font_color",Color("#93e6a8"))
+	fps_label.visible=show_fps
 	var speeds:=_block(hud,Rect2(0,-196,200,156),Control.PRESET_BOTTOM_LEFT)
 	_text(speeds,Rect2(0,1,200,29),"GAME SPEED",15)
 	for j in 4:
@@ -378,8 +388,8 @@ func _build_hud() -> void:
 	minimap.gui_input.connect(_minimap_input)
 	_place(side,minimap,Rect2(0,52,264,264))
 	map_info=_text(side,Rect2(0,316,264,20),"",13)
-	map_report=_text(side,Rect2(6,38,252,272),"",15)
-	map_report.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	map_report=preload("res://scripts/sidebar.gd").new()
+	_place(side,map_report,Rect2(0,32,264,302))
 	_turn(0)
 	var icons:=["zoom/zoomout","zoom/zoomin","info/info","info/terrainheight","info/hidehigh","info/statistics","info/mapoverlay","scrollbar/arrow_up","scrollbar/arrow_down"]
 	var tips:=["Zoom out","Zoom in","Help","Show terrain height under cursor","Hide buildings","City statistics","District boundaries","Previous page","Next page"]
@@ -420,7 +430,11 @@ func _hide_high():
 	map.mark_dirty()
 
 func _district_overlay():
-	map.show_districts=not map.show_districts
+	_set_district_outlines(not map.show_districts)
+
+func _set_district_outlines(enabled:bool):
+	map.show_districts=enabled
+	engine.set_policy("district_outlines",int(enabled))
 	map.districts=engine.districts()
 	map.mark_dirty()
 
@@ -444,9 +458,14 @@ func _cycle(step:int):
 		detail_index=posmod(detail_index+step,3)
 		_refresh_inspector()
 		return
+	if page==2:
+		finance_page=posmod(finance_page+step,3)
+		_report()
+		return
 	_turn(posmod(page+step,4))
 
 func _turn(index:int):
+	if index==2 and page!=2: finance_page=0
 	page=index
 	for j in tabs.size(): tabs[j].set_pressed_no_signal(j==page)
 	minimap.visible=page==0
@@ -460,10 +479,15 @@ func _report():
 	map_info.text="%d × %d   ·   %s residents   ·   %s"%[stats.size,stats.size,_comma(engine.resident_count()),WEATHER[clampi(stats.weather,0,4)]]
 	if showing_height and map.hover.x>=0:
 		map_info.text="Tile %d, %d   ·   Height %s"%[map.hover.x,map.hover.y,engine.inspect_tile(map.hover).get("altitude","—")]
-	match page:
-		1: map_report.text="CITY STATISTICS\n\nBuildings   %s\n\nApproval   %d%%\n\nEducation   %s\n\nCrime   %s\n\nSick   %s"%[stats.buildings,stats.approval,stats.education,stats.crime,stats.sick]
-		2: map_report.text="CITY FINANCES\n\nTreasury   $%s\n\nIncome tax   %s%%\n\nMayor’s budget   $%s\n\nMayor’s spending   $%s"%[_comma(stats.money),stats.tax,_comma(stats.mayor_budget),_comma(stats.mayor_spent)]
-		3: map_report.text="ECONOMY\n\n"+str(stats.mayor_report)
+	if tabs.size()==4:
+		var eco_color:=Color("#e8eeee")
+		if stats.starving_history>0: eco_color=Color("#ed655d")
+		elif stats.unemployed_history>0: eco_color=Color("#ecd26c")
+		for state in ["font_color","font_pressed_color","font_hover_color"]:
+			tabs[3].add_theme_color_override(state,eco_color)
+	if page in [1,2,3]:
+		map_report.update_data(engine.sidebar_report(),page,finance_page)
+
 
 func _panel(parent: Control, preset: Control.LayoutPreset, a: Vector2, b: Vector2) -> PanelContainer:
 	var panel := PanelContainer.new()
@@ -683,7 +707,7 @@ func _prepare_city_view() -> void:
 	overlay_index=0
 	map.property_view=false
 	map.hide_buildings = false
-	map.show_districts = false
+	map.show_districts = stats.district_outlines
 	map.survey_group = 0
 	map.districts = engine.districts()
 	map.darkness = float(stats.darkness) / 1000.0
@@ -691,6 +715,7 @@ func _prepare_city_view() -> void:
 
 func _enter_city() -> void:
 	_close_modal()
+	_apply_shadow_quality()
 	map.show()
 	map.update_view()
 	active = true
@@ -760,6 +785,8 @@ func _open_options():
 	_desktop("options")
 
 func _save_preferences() -> void:
+	config.set_value("video","fps",show_fps)
+	config.set_value("video","shadow_quality",shadow_quality)
 	config.set_value("audio","classic",playlist==CLASSIC)
 	config.set_value("audio", "effects", sound_on)
 	config.set_value("audio", "music", music_on)
@@ -782,7 +809,8 @@ func _open_controls() -> void:
 		"Shift + Z + left click  ·  Zoom out",
 		"Screen edge  ·  Scroll; Ctrl while dragging  ·  Switch route bend",
 		"Space  ·  Pause or resume the simulation",
-		"F1  ·  Help browser",
+		"F1  ·  Help browser    F10  ·  FPS counter",
+		"F8  ·  Cycle shadows (off / medium / high)",
 		"F5 / F9  ·  Quick save or quick load",
 		"Esc  ·  Close panel or open city menu",
 		"H  ·  Hide or show large buildings",
@@ -868,7 +896,7 @@ func _pick_build_tool(id: int) -> void:
 	_wrapped(content, "Survey the map for $%s to highlight deposits while this tool is selected." % _comma(info.cost), 420)
 	if not info.funded:
 		_wrapped(content, "The city needs more cash to purchase this survey.", 420)
-	var survey := UI.button("Buy survey", func():
+	var survey := UI.button("Yes — buy survey", func():
 		var error: String = engine.buy_survey(id)
 		_close_modal()
 		map.overlay_hash=-1
@@ -876,6 +904,7 @@ func _pick_build_tool(id: int) -> void:
 		_notice("Survey complete · Deposits highlighted" if error.is_empty() else error))
 	survey.disabled = not info.funded
 	content.add_child(survey)
+	content.add_child(UI.button("No",_close_modal))
 
 
 func _set_tool(id: int) -> void:
@@ -889,6 +918,8 @@ func _set_tool(id: int) -> void:
 	build_panel.hide()
 	zone_origin = INVALID_TILE
 	map.zone_start = INVALID_TILE
+	map.zone_type = district_type if id==DISTRICT_ZONE else (9 if id==MAYOR_ZONE else 0)
+	map.can_place=true
 	map.footprint = int(catalogue[id].size) if catalogue.has(id) else 1
 	if id == 60 or id == 61:
 		map.layer = 2 if id == 60 else 3
@@ -915,6 +946,11 @@ func _process(delta: float) -> void:
 	if loading_city or not active:
 		return
 	weather_layer.holiday_tick(delta)
+	fps_sample_elapsed+=delta
+	if fps_sample_elapsed>=0.25:
+		fps_sample_elapsed=0
+		map_report.add_fps(Engine.get_frames_per_second())
+		if show_fps: fps_label.text="%d FPS"%Engine.get_frames_per_second()
 	if not dialog_open and not is_instance_valid(modal):
 		var direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		direction += Vector2(int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
@@ -947,6 +983,11 @@ func _process(delta: float) -> void:
 			if current_tool == PARK:
 				var start := candidate if park_start == INVALID_TILE else park_start
 				map.can_place = engine.park_check(start, candidate).is_empty()
+			elif current_tool in [DISTRICT_ZONE,MAYOR_ZONE]:
+				var start:=candidate if park_start==INVALID_TILE else park_start
+				map.can_place=_valid_tile(candidate) and _valid_tile(start)
+				if current_tool==DISTRICT_ZONE:
+					map.can_place=map.can_place and engine.districts().size()<12 and (park_start==INVALID_TILE or (candidate.x!=start.x and candidate.y!=start.y))
 			else:
 				map.can_place = current_tool <= 0 or engine.build_check(current_tool, candidate).is_empty()
 	else:
@@ -975,7 +1016,7 @@ func _process(delta: float) -> void:
 			map.districts = engine.districts()
 		if days > 0:
 			_refresh_catalogue(true)
-			if park_start != INVALID_TILE and map.hover != INVALID_TILE:
+			if current_tool==PARK and park_start != INVALID_TILE and map.hover != INVALID_TILE:
 				map.can_place = engine.park_check(park_start, map.hover).is_empty()
 			var messages: PackedStringArray = engine.take_messages()
 			if not messages.is_empty():
@@ -987,8 +1028,18 @@ func _process(delta: float) -> void:
 		_refresh_hud(true)
 
 
+func _apply_shadow_quality():
+	map.sun.shadow_enabled=shadow_quality>0
+	map.sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadow_quality==1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	map.sun.directional_shadow_max_distance=65 if shadow_quality==1 else 90
+
 func _apply_sky() -> void:
 	map.darkness = float(stats.darkness) / 1000.0
+	map.mayor_zone_start=stats.mayor_zone_start
+	map.mayor_zone_end=stats.mayor_zone_end
+	if stats.mayor_district>=0 and stats.mayor_district<map.districts.size():
+		map.mayor_zone_start=map.districts[stats.mayor_district].start
+		map.mayor_zone_end=map.districts[stats.mayor_district].end
 	map.snow = clampf(stats.snow / 12000.0, 0, 1)
 	map.visual_time = stats.time
 	map.weather = stats.weather
@@ -1068,6 +1119,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				if map.fly: map.toggle_fly()
 				_open_help()
 			KEY_SPACE: _set_speed(last_speed if speed == 0 else 0)
+			KEY_F8:
+				shadow_quality=(shadow_quality+1)%3
+				_apply_shadow_quality()
+				_save_preferences()
+				_notice("Shadows: "+["Off","Medium","High"][shadow_quality])
+			KEY_F10:
+				show_fps=not show_fps
+				fps_label.visible=show_fps
+				_save_preferences()
 			KEY_F5: _save_city(QUICK_SAVE)
 			KEY_F9:
 				if map.fly: map.toggle_fly()
@@ -1140,12 +1200,8 @@ func _input(event: InputEvent) -> void:
 					if current_tool==PARK:
 						_place_park(park_start,end)
 					elif current_tool==DISTRICT_ZONE:
-						if engine.add_district(district_type,park_start,end,district_name):
-							map.districts=engine.districts()
-							_set_tool(QUERY)
-							_open_districts()
-						else: _notice("Draw a district at least 2 × 2 tiles, or check the district limit")
-					elif current_tool==MAYOR_ZONE:
+						_finish_district(park_start,end)
+					elif current_tool==MAYOR_ZONE and _valid_tile(end):
 						engine.set_mayor_zone(park_start,end)
 						_set_tool(QUERY)
 						_open_mayor(3)
@@ -1228,14 +1284,7 @@ func _use_tool(tile: Vector2i, id: int, quiet := false) -> void:
 			_notice("Select the opposite corner")
 		else:
 			if id == DISTRICT_ZONE:
-				if engine.add_district(district_type, zone_origin, tile, district_name):
-					map.districts = engine.districts()
-					_set_tool(QUERY)
-					_open_districts()
-				else:
-					zone_origin = INVALID_TILE
-					map.zone_start = INVALID_TILE
-					_notice("Draw a district at least 2 × 2 tiles, or check the 12-district limit")
+				_finish_district(zone_origin,tile)
 			else:
 				engine.set_mayor_zone(zone_origin, tile)
 				_set_tool(QUERY)
@@ -1336,10 +1385,7 @@ func _refresh_inspector() -> void:
 	for note in data.get("notes",[]):
 		_wrapped(inspector,str(note),235,Color("#ebce8d"))
 	if data.get("rocket_ready", false):
-		inspector.add_child(UI.button("Launch rocket", func():
-			if engine.launch_rocket(Vector2i(data.anchor)):
-				_notice("Rocket launching")
-				_refresh_inspector()))
+		inspector.add_child(UI.button("Launch rocket", _confirm_rocket.bind(Vector2i(data.anchor))))
 	if data.id==6:
 		inspector.add_child(UI.button("Trade",_open_market_trade.bind(Vector2i(data.anchor))))
 	if data.has("residents"):
@@ -1349,6 +1395,18 @@ func _refresh_inspector() -> void:
 		actions.add_child(UI.button("Trade", _open_port_trade.bind(Vector2i(data.anchor))))
 		actions.add_child(UI.button("History", _open_port_history.bind(Vector2i(data.anchor), data.stock)))
 
+
+func _confirm_rocket(tile:Vector2i):
+	var content:=_open_modal("A Rocket is Ready for Launch")
+	_wrapped(content,"Launch this rocket?",420)
+	var row:=UI.row(content)
+	row.add_child(UI.button("Yes",func():
+		_close_modal()
+		if engine.launch_rocket(tile):
+			_notice("Rocket launching")
+			_refresh_inspector()
+		else: _notice("Rocket is no longer ready for launch.")))
+	row.add_child(UI.button("No",_close_modal))
 
 func _open_port_trade(tile: Vector2i) -> void:
 	var data: Dictionary = engine.inspect_tile(tile)
@@ -1461,7 +1519,7 @@ func _open_district(index: int, district: Dictionary) -> void:
 		_open_districts()))
 	actions.add_child(UI.button("View on map", func():
 		_close_modal()
-		map.show_districts = true
+		_set_district_outlines(true)
 		map.center_on(Vector2i((Vector2(district.start) + Vector2(district.end)) * 0.5))))
 	actions.add_child(UI.button("Remove district", func():
 		engine.edit_district(index, 0, "")
@@ -1667,8 +1725,20 @@ func _begin_property_zone(type:int):
 	district_name=""
 	_close_modal()
 	_set_tool(DISTRICT_ZONE)
-	map.show_districts=true
+	_set_district_outlines(true)
 	_notice("Drag a rectangle on the map; Esc cancels")
+
+func _finish_district(start:Vector2i,end:Vector2i):
+	if not _valid_tile(start) or not _valid_tile(end) or not engine.add_district(district_type,start,end,""):
+		zone_origin=INVALID_TILE
+		map.zone_start=INVALID_TILE
+		_notice("Draw a district at least 2 × 2 tiles, or check the 12-district limit")
+		return
+	map.districts=engine.districts()
+	_set_tool(QUERY)
+	_set_district_outlines(true)
+	civic.selection=map.districts.size()-1
+	civic.rename_district(map.districts[-1])
 
 func _open_property():
 	civic.property()
@@ -1751,7 +1821,7 @@ func _city_times():
 	if not advice.is_empty() and not advice[0].locations.is_empty():
 		actions.add_child(UI.button("Visit lead story",_focus_advice.bind(advice[0].locations[0])))
 	else:actions.add_child(UI.button("Council report",_open_advisors))
-	actions.add_child(UI.button("Archive",_paper_archive))
+	actions.add_child(UI.button("Past issues",_paper_archive))
 
 func _paper_archive():
 	var content:=_open_modal("The City Times archive",580)

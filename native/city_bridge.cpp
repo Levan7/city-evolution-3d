@@ -8,6 +8,7 @@
 #include "lincity/modules/all_modules.hpp"
 #include "lincity/traffic_era.hpp"
 #include "lincity/street_routes.hpp"
+#include "lincity/sustainable.hpp"
 #include "lincity/modules/river_industries.hpp"
 
 #include <algorithm>
@@ -78,7 +79,8 @@ class CityEvolutionEngine : public RefCounted {
         std::string asset;
         std::vector<MapPoint> path;
         MapPoint dock;
-        int group, tile_ms, stop_ms, width, offset;
+        int group, tile_ms, stop_ms, width;
+        unsigned long departure;
     };
     std::vector<RiverBoat> river_boats;
     unsigned long river_refresh_at = 0;
@@ -86,13 +88,26 @@ class CityEvolutionEngine : public RefCounted {
     void refresh_river_routes() {
         if (animation_ms < river_refresh_at) return;
         river_refresh_at = animation_ms + 10000;
+        // Preserve a vessel's route and phase until its dock or water route changes.
+        auto previous = std::move(river_boats);
         river_boats.clear();
         const auto add_boat = [&](MapPoint start, MapPoint dock, int group, const char* asset,
                                   int distance, int tile_ms, int stop_ms, int width) {
+            auto old = std::find_if(previous.begin(), previous.end(), [&](const RiverBoat& b) {
+                return b.group == group && b.dock == dock && b.path.front() == start &&
+                    std::all_of(b.path.begin(), b.path.end(), [&](MapPoint p) {
+                        return world->map.is_inside(p) && world->map(p)->is_water() && world->map(p)->is_river();
+                    });
+            });
+            if (old != previous.end()) {
+                river_boats.push_back(std::move(*old));
+                previous.erase(old);
+                return;
+            }
             auto path = waterRoute(*world, start, {-1, -1}, distance);
-            if (path.size() >= 3)
+            if (path.size() >= 2 && std::all_of(path.begin(), path.end(), [&](MapPoint p) { return world->map(p)->is_water(); }))
                 river_boats.push_back({asset, std::move(path), dock, group,
-                    tile_ms, stop_ms, width, int(river_boats.size()) * 1700});
+                    tile_ms, stop_ms, width, animation_ms});
         };
         const int n = world->map.len();
         for (int region = 1; region <= 3; ++region) {
@@ -135,37 +150,77 @@ class CityEvolutionEngine : public RefCounted {
         river_refresh_at = 0;
     }
 
-    // A vehicle reserves both endpoints of its current segment.  Reserve the next
-    // endpoint before entering it; no vehicle can pass through a queued vehicle.
-    bool reserved(MapPoint p, const StreetActor* self) const {
-        for (const auto& a : street_actors)
-            if (&a != self && a.vehicle && a.step+1 < int(a.path.size()) &&
-                (a.path[a.step] == p || a.path[a.step+1] == p)) return true;
+    std::vector<MapPoint> visual_street_route(MapPoint start, unsigned seed) const {
+        if (!isStreetTile(*world,start)) return {};
+        auto route = planStreetTrip(*world,start,seed);
+        if (route.empty()) for (auto p : {start.n(),start.e(),start.s(),start.w()})
+            if (isStreetTile(*world,p)) { route.push_back(p); break; }
+        return route;
+    }
+    // Vehicles occupy directed lanes, so opposing traffic can pass. A
+    // follower must wait until the next segment has enough separation.
+    bool lane_busy(MapPoint from, MapPoint to, const StreetActor* self) const {
+        for (const auto& a : street_actors) {
+            if (&a == self || !a.vehicle || a.step+1 >= int(a.path.size())) continue;
+            if (a.path[a.step] == from && a.path[a.step+1] == to && a.progress < 0.68)
+                return true;
+        }
         return false;
     }
     void advance_streets(int elapsed) {
         for (auto& traveler : street_actors) {
             if (traveler.step+1 >= int(traveler.path.size())) continue;
-            const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, traveler.appearance);
-            const auto here=traveler.path[traveler.step];
-            const double congestion=traveler.vehicle?1.0+std::min(1.0,world->transit.roadTripsAt(here,world->map.len())/6000.0):1.0;
-            const double next=traveler.progress+elapsed / ((traveler.vehicle ? (motor ? 1150.0 : 1700.0) : 2700.0)*congestion);
-            if (next < 1.0) { traveler.progress=next; continue; }
-            if (traveler.vehicle && traveler.step+2<int(traveler.path.size()) &&
-                reserved(traveler.path[traveler.step+2], &traveler)) {
-                traveler.progress=0.94;
-                traveler.wait+=elapsed;
-                // Clear an irrecoverable visual jam, without altering simulation.
-                if(traveler.wait>=15000) traveler.step=int(traveler.path.size())-1;
+            const auto here = traveler.path[traveler.step], there = traveler.path[traveler.step+1];
+            if (!isStreetTile(*world, here) || !isStreetTile(*world, there)) {
+                // Preserve an actor on surviving road when its route is edited.
+                const auto start = isStreetTile(*world, here) ? here : there;
+                auto route = visual_street_route(start, traveler.appearance);
+                if (route.empty()) { traveler.path.clear(); continue; }
+                route.insert(route.begin(), start);
+                traveler.path = std::move(route); traveler.step = 0; traveler.progress = 0;
                 continue;
             }
-            traveler.wait=0;
-            traveler.progress=next-1.0;
-            ++traveler.step;
+            const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, traveler.appearance);
+            const double congestion = traveler.vehicle ? 1.0+std::min(1.0,world->transit.roadTripsAt(here,world->map.len())/6000.0) : 1.0;
+            double next = traveler.progress + elapsed / ((traveler.vehicle ? (motor ? 1150.0 : 1700.0) : 2700.0)*congestion);
+            if (traveler.vehicle) for (const auto& other : street_actors) {
+                if (&other == &traveler || !other.vehicle || other.step+1 >= int(other.path.size())) continue;
+                if (other.path[other.step] == here && other.path[other.step+1] == there && other.progress > traveler.progress)
+                    next = std::min(next, std::max(traveler.progress, other.progress-0.62));
+            }
+            if (traveler.vehicle && next > 0.53 && traveler.progress <= 0.53) {
+                for (const auto& other : street_actors) {
+                    if (&other==&traveler || !other.vehicle || other.step+1>=int(other.path.size())) continue;
+                    const auto a=other.path[other.step], b=other.path[other.step+1];
+                    const bool opposite = (a.x-there.x == there.x-here.x && a.y-there.y == there.y-here.y);
+                    const bool exiting = a==there && b!=here && other.progress<0.62;
+                    const bool competing = b==there && a!=here && !opposite &&
+                        (other.progress>0.53 || (other.progress>=0.50 && other.appearance<traveler.appearance));
+                    if(exiting || competing) { next=0.53; break; }
+                }
+            }
+            if (next < 1.0) {
+                traveler.wait = next <= traveler.progress ? traveler.wait + elapsed : 0;
+                traveler.progress = next; continue;
+            }
+            // At trip ends or a removed road ahead, turn back over the
+            // still connected route. No deletion merely for reaching an end.
+            bool turn = traveler.step+2 >= int(traveler.path.size()) ||
+                !isStreetTile(*world, traveler.path[traveler.step+2]);
+            const auto target = turn ? here : traveler.path[traveler.step+2];
+            if (traveler.vehicle && lane_busy(there, target, &traveler)) {
+                traveler.progress = 0.99; traveler.wait += elapsed; continue;
+            }
+            traveler.wait = 0;
+            traveler.progress = std::min(0.15, next-1.0);
+            if (turn) {
+                traveler.path.resize(traveler.step+2);
+                std::reverse(traveler.path.begin(), traveler.path.end());
+                traveler.step = 0;
+            } else ++traveler.step;
         }
         street_actors.erase(std::remove_if(street_actors.begin(), street_actors.end(), [&](const auto& a) {
-            return a.step + 1 >= static_cast<int>(a.path.size()) ||
-                !isStreetTile(*world, a.path[a.step]) || !isStreetTile(*world, a.path[a.step + 1]) ||
+            return a.step+1 >= int(a.path.size()) ||
                 (a.vehicle ? !street_traffic : !world->evolution.pedestrians);
         }), street_actors.end());
     }
@@ -173,36 +228,27 @@ class CityEvolutionEngine : public RefCounted {
     void refresh_streets(Rect2i region) {
         if (animation_ms < street_refresh_at || (!street_traffic && !world->evolution.pedestrians)) return;
         street_refresh_at = animation_ms + 5000;
+        // Recycle only actors far outside the current view, not at a road end.
+        const Rect2i nearby(region.position.x-24,region.position.y-24,region.size.x+48,region.size.y+48);
+        street_actors.erase(std::remove_if(street_actors.begin(), street_actors.end(), [&](const auto& a) {
+            const auto p = a.path[a.step]; return !nearby.has_point({p.x,p.y});
+        }), street_actors.end());
         std::vector<MapPoint> streets;
         for (int y = region.position.y; y < region.get_end().y; ++y)
             for (int x = region.position.x; x < region.get_end().x; ++x)
                 if (isStreetTile(*world, {x, y})) streets.emplace_back(x, y);
         if (streets.empty()) return;
-        const size_t target = std::min<size_t>(96, streets.size() / 2 + 1 + std::min<size_t>(std::max(0,world->evolution.visitorDemand),streets.size()/3));
-        for (size_t i = 0; i < target * 3 && street_actors.size() < target; ++i) {
+        const size_t target = std::min<size_t>(96, streets.size() / 3 + 1 + std::min<size_t>(std::max(0,world->evolution.visitorDemand),streets.size()/4));
+        for (size_t i = 0; i < target*3 && street_actors.size() < target; ++i) {
             const unsigned seed = static_cast<unsigned>(i * 2246822519U + animation_ms * 2654435761U);
             const auto position = streets[seed % streets.size()];
             const bool vehicle = street_traffic && (!world->evolution.pedestrians || seed % 3 == 0);
-            if (std::any_of(street_actors.begin(), street_actors.end(),
-                [&](const auto& actor) { return actor.path[actor.step] == position; })) continue;
-            auto route = planStreetTrip(*world, position, seed);
-            if (route.size() < 2) continue;
-            if(vehicle && (reserved(position,nullptr)||reserved(route.front(),nullptr))) continue;
+            if (std::any_of(street_actors.begin(), street_actors.end(), [&](const auto& actor) {
+                return actor.path[actor.step] == position || actor.path[actor.step+1] == position;
+            })) continue;
+            auto route = visual_street_route(position, seed);
+            if (route.empty() || (vehicle && lane_busy(position,route.front(),nullptr))) continue;
             route.insert(route.begin(), position);
-            // Opposing travelers on a one-tile road otherwise reserve each
-            // other's next tile indefinitely. Avoid spawning a conflicting
-            // route, while allowing followers in the same direction.
-            if(vehicle) {
-                bool opposing=false;
-                for(const auto& other:street_actors) if(other.vehicle) {
-                    for(size_t a=1;a<route.size() && !opposing;++a)
-                        for(size_t b=other.step+1;b<other.path.size();++b)
-                            if(route[a-1]==other.path[b] && route[a]==other.path[b-1]) {
-                                opposing=true;break;
-                            }
-                }
-                if(opposing) continue;
-            }
             street_actors.push_back({std::move(route), 0.0, 0, seed, vehicle});
         }
     }
@@ -244,6 +290,7 @@ public:
         ClassDB::bind<&CityEvolutionEngine::set_mayor_zone>("set_mayor_zone", &CityEvolutionEngine::set_mayor_zone);
         ClassDB::bind<&CityEvolutionEngine::set_focus>("set_focus", &CityEvolutionEngine::set_focus);
         ClassDB::bind<&CityEvolutionEngine::rename_city>("rename_city", &CityEvolutionEngine::rename_city);
+        ClassDB::bind<&CityEvolutionEngine::sidebar_report>("sidebar_report", &CityEvolutionEngine::sidebar_report);
         ClassDB::bind<&CityEvolutionEngine::districts>("districts", &CityEvolutionEngine::districts);
         ClassDB::bind<&CityEvolutionEngine::add_district>("add_district", &CityEvolutionEngine::add_district);
         ClassDB::bind<&CityEvolutionEngine::edit_district>("edit_district", &CityEvolutionEngine::edit_district);
@@ -477,6 +524,8 @@ public:
         d["money"] = world->total_money;
         d["population"] = world->stats.population.population_m.stat / NUMOF_DAYS_IN_MONTH;
         d["unhoused"] = world->people_pool;
+        d["starving_history"] = world->stats.history.starve.empty() ? 0 : world->stats.history.starve.front();
+        d["unemployed_history"] = world->stats.history.nojobs.empty() ? 0 : world->stats.history.nojobs.front();
         d["pedestrians"] = e.pedestrians;
         d["traffic"] = street_traffic;
         d["tech"] = 100.0 * world->tech_level / MAX_TECH_LEVEL;
@@ -496,6 +545,9 @@ public:
         d["mayor_scope"] = gd(e.mayorScopeText());
         d["mayor_budget"] = e.mayorBudget;
         d["mayor_spent"] = e.mayorSpent;
+        d["district_outlines"] = e.districtOutlines;
+        d["mayor_zone_start"] = e.mayorScope == 2 ? Vector2i(e.mayorX0,e.mayorY0) : Vector2i(-1,-1);
+        d["mayor_zone_end"] = e.mayorScope == 2 ? Vector2i(e.mayorX1,e.mayorY1) : Vector2i(-1,-1);
         d["mayor_district"] = e.mayorScope == 1 ? e.mayorDistrict : -1;
         d["mayor_pace"] = e.mayorPace;
         d["mayor_roads"] = e.mayorRoads;
@@ -696,10 +748,23 @@ public:
                     if(const auto* f=dynamic_cast<const Windmill*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
                     if(const auto* f=dynamic_cast<const Windpower*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
                     if(const auto* f=dynamic_cast<const CityBusiness*>(c); f && f->operating) flags|=64;
+                    if(const auto* f=dynamic_cast<const RiverIndustry*>(c); f && f->operating) flags|=64;
+                    if(const auto* f=dynamic_cast<const Coal_power*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const IndustryLight*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const IndustryHeavy*>(c); f && f->output_level>0) flags|=64;
+                    if(const auto* f=dynamic_cast<const Blacksmith*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const Pottery*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const Port*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
                 }
                 if(kind==GROUP_AMUSEMENT_PARK && c->point==p)
                     mask=static_cast<const CityBusiness*>(c)->operating?1:0;
                 if(kind==GROUP_CITY_PARK) mask=static_cast<const Parkland*>(c)->tileStyle();
+                if(kind==GROUP_FISHERY || kind==GROUP_PORT) {
+                    std::array<int,4> shores{};
+                    for(auto q:shorelineWater(*world,c->point,span))
+                        if(world->map(q)->is_water()) ++shores[q.x>=x+span?0:q.y>=y+span?1:q.x<x?2:3];
+                    mask=int(std::max_element(shores.begin(),shores.end())-shores.begin());
+                }
                 if(auto* civic=dynamic_cast<const CivicLandmark*>(c); civic && c->point==p){
                     if(civic->modern&&kind==GROUP_CITY_HALL) kind=207;
                     if(civic->ruined) kind=GROUP_BURNT;
@@ -715,6 +780,13 @@ public:
             if(world->transit.viaducts.count(id)) flags|=2;
             if(world->transit.tunnels.count(id)) flags|=4;
             if(world->overheadPowerLines.count(id)) flags|=8;
+            if (t->is_water()) {
+                for(auto q:{p.e(),p.s(),p.w(),p.n()}) {
+                    if (world->map.is_inside(q) && !world->map(q)->is_water())
+                        flags |= (q.x>x?1:q.y>y?2:q.x<x?4:8)<<8;
+                }
+                if (kind==GROUP_TREE || kind==GROUP_TREE2 || kind==GROUP_TREE3) kind=GROUP_WATER;
+            }
             out.insert(out.end(),{x,y,int(t->group),kind,span,flags,mask});
         }
         return out;
@@ -826,11 +898,12 @@ public:
         refresh_streets(bounds);
         for (const auto& traveler : street_actors) {
             const auto a = traveler.path[traveler.step], b = traveler.path[traveler.step + 1];
+            if (!isStreetTile(*world,a) || !isStreetTile(*world,b)) continue;
             const float progress = static_cast<float>(traveler.progress);
             const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, traveler.appearance);
             if (traveler.vehicle) {
                 const char* art = motor ? "Actor/car" : traveler.appearance % 2 ? "Actor/carriage" : "Actor/horse-walk";
-                actor(art, a, b, progress, 0, traveler.wait>0 ? 4 : 0);
+                actor(art, a, b, progress, 0, 16 | (traveler.wait>0 ? 4 : 0));
             } else {
                 const char* art = traveler.appearance % 2 ? "Actor/pedestrian" : "Actor/woman";
                 actor(art, a, b, progress, 0, 0, static_cast<int>(progress * 8) % 4, 23);
@@ -860,16 +933,16 @@ public:
             const int segments = int(boat.path.size()) - 1;
             const int travel = segments * boat.tile_ms;
             const int leg = travel + boat.stop_ms;
-            const int time = (evolution.visualTime + boat.offset) % (2 * leg);
+            const int time = int((animation_ms - boat.departure) % (2UL * leg));
             const bool outbound = time < leg;
             const float index = std::min(float(segments), (time % leg) / float(boat.tile_ms));
             const int segment = std::min(segments - 1, int(index));
             const auto first = boat.path[outbound ? segment : segments - segment];
             const auto second = boat.path[outbound ? segment + 1 : segments - segment - 1];
             const float fraction = index - segment;
-            if (!world->map(first)->is_river() || !world->map(second)->is_river() ||
-                world->map(fraction < 0.5f ? first : second)->is_transport()) continue;
-            actor(boat.asset, first, second, fraction, 0, boat.width, -1, 0, 8);
+            if (!world->map(first)->is_water() || !world->map(second)->is_water()) continue;
+            // The dock dwell state is transmitted separately from the model size.
+            actor(boat.asset, first, second, fraction, 0, boat.width | (time % leg >= travel ? 256 : 0), -1, 0, 8);
         }
         std::stable_sort(objects.begin(), objects.end(), [](const Record& a, const Record& b) {
             return std::pair(a[0] + a[1], a[0]) < std::pair(b[0] + b[1], b[0]);
@@ -971,6 +1044,7 @@ public:
         auto& e = world->evolution;
         auto& c = world->civic;
         if (key == "pedestrians") e.pedestrians = value != 0;
+        else if (key == "district_outlines") e.districtOutlines = value != 0;
         else if (key == "traffic") street_traffic = value != 0;
         else if (key == "sky") e.skyMode = std::clamp(value, 0, 2);
         else if (key == "weather") e.weatherMode = std::clamp(value, 0, 5);
@@ -992,7 +1066,7 @@ public:
         } else if (key == "plan_budget") e.adjustPlanBudget(*world, value);
         else if (key == "plan_auto") {
             e.planAuto = value != 0;
-            if (e.planAuto && e.planState == CityEvolution::PLAN_PROPOSED) e.approvePlan(*world);
+            if (e.planAuto && e.mayorMode && e.planState == CityEvolution::PLAN_PROPOSED) e.approvePlan(*world);
         } else if (key.rfind("fare_",0)==0 && key.length() == 6) {
             const int index = int(key[5])-48;
             if (index >= 0 && index < 4) world->transit.fares[index] = std::clamp(value, 0, TransitSystem::MaxFare);
@@ -1037,6 +1111,54 @@ public:
 
     void rename_city(const String& name) {
         if (world) world->evolution.renameCity(utf8(name));
+    }
+
+    Dictionary sidebar_report() const {
+        Dictionary out;
+        if (!world) return out;
+        const auto& st = world->stats;
+        const auto& r = st.income;
+        const auto& e = st.expenses;
+        const auto& p = st.population;
+        const auto& h = st.history;
+        const auto& su = st.sustainability;
+        const long long revenue = -1LL*(r.income_tax.stat+r.coal_tax.stat+r.goods_tax.stat+r.export_tax.stat+r.transit_fares.stat+r.service_revenue.stat+r.bank_interest.stat+r.recovered_funds.stat);
+        const long long others = 0LL+e.windmill.stat+e.university.stat+e.recycle.stat+e.deaths.stat+e.health.stat+e.rockets.stat+e.school.stat+e.church.stat+e.police.stat+e.courts.stat+e.corruption.stat+e.bank_losses.stat+e.firestation.stat+e.cricket.stat+e.interest.stat;
+        Array cash;
+        for (long long v : std::array<long long,10>{-1LL*r.income_tax.stat,-1LL*r.coal_tax.stat,-1LL*r.goods_tax.stat,
+            -1LL*r.export_tax.stat-r.transit_fares.stat,-1LL*r.service_revenue.stat-r.bank_interest.stat-r.recovered_funds.stat,
+            e.unemployment.stat,e.transport.stat,e.import.stat,others,revenue-e.unemployment.stat-e.transport.stat-e.import.stat-others}) cash.append(v);
+        out["cash"] = cash;
+        Array costs;
+        for (long long v : std::array<long long,11>{world->total_time/NUMOF_DAYS_IN_YEAR-1,e.interest.stat,0LL+e.school.stat+e.church.stat,e.university.stat,e.deaths.stat,e.windmill.stat,e.health.stat,e.rockets.stat,0LL+e.firestation.stat+e.police.stat+e.courts.stat,e.cricket.stat,e.recycle.stat}) costs.append(v);
+        out["costs"] = costs;
+        auto yearly=[](const auto& q){return std::accumulate(q.begin(),q.begin()+std::min<size_t>(12,q.size()),0);};
+        PackedInt32Array pop;
+        for (int v : std::array<int,9>{p.population_m.stat/NUMOF_DAYS_IN_MONTH,p.housed_m.stat/NUMOF_DAYS_IN_MONTH,(p.population_m.stat-p.housed_m.stat)/NUMOF_DAYS_IN_MONTH,int(st.groupCount[GROUP_SHANTY]),p.unemployed_m.stat/NUMOF_DAYS_IN_MONTH,p.starving_m.stat/NUMOF_DAYS_IN_MONTH,yearly(h.births),yearly(h.deaths),yearly(h.unnat_deaths)}) pop.append(v);
+        out["population"] = pop;
+        Array stock;
+        for (auto commodity : {STUFF_FOOD,STUFF_LABOR,STUFF_GOODS,STUFF_COAL,STUFF_ORE,STUFF_STEEL}) {
+            const auto& inv = h.inventory[commodity];
+            if (commodity == STUFF_GOODS) {
+                const int ready = CityEvolution::goodsReadiness(*world);
+                stock.append(ready < 0 ? -1.0 : ready/10.0);
+            } else stock.append(inv.empty()||!inv.front().capacity ? 0.0 : 100.0*inv.front().amount/inv.front().capacity);
+        }
+        out["stock"] = stock;
+        out["tech"] = h.tech.empty() ? 0.0 : h.tech.front()/10000.0;
+        out["money"] = h.money.empty() ? 0 : h.money.front();
+        out["residents"] = h.pop.empty() ? 0 : h.pop.front()/NUMOF_DAYS_IN_MONTH;
+        Array graph;
+        for (const auto* q : {&h.pop,&h.nojobs,&h.starve,&h.ppool}) {
+            PackedInt32Array series;
+            for (size_t i=0;i<std::min<size_t>(256,q->size());++i) series.append((*q)[i]);
+            graph.append(series);
+        }
+        out["history"] = graph;
+        Array sustain;
+        for (float value : {float(su.mining_years)/SUST_ORE_COAL_YEARS_NEEDED,float(su.trade_years)/SUST_PORT_YEARS_NEEDED,float(su.money_years)/SUST_MONEY_YEARS_NEEDED,float(su.population_years)/SUST_POP_YEARS_NEEDED,float(su.tech_years)/SUST_TECH_YEARS_NEEDED,float(su.fire_years)/SUST_FIRE_YEARS_NEEDED}) sustain.append(value);
+        out["sustain"] = sustain;
+        return out;
     }
 
     Array districts() const {

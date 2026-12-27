@@ -17,6 +17,10 @@ var hover:=INVALID_TILE
 var footprint:=1
 var can_place:=true
 var zone_start:=INVALID_TILE
+var zone_type:=0
+var mayor_zone_start:=INVALID_TILE
+var mayor_zone_end:=INVALID_TILE
+const DISTRICT_COLORS:=[Color.WHITE,Color("#ff8c00"),Color("#00c8ff"),Color("#46d246"),Color("#ffdc00"),Color("#af5fff"),Color("#2dcdc1"),Color("#c4934c"),Color("#6fe0a1"),Color("#ff46c8")]
 var show_districts:=false
 var survey_group:=0
 var districts:Array=[]
@@ -273,7 +277,7 @@ func refresh_chunk(key:Vector2i):
 		var mask:=data[i+6]
 		var pos:=Vector3(x,0,z)
 		var style:=absi(hash(Vector2i(x,z)))%4
-		batch(groups,terrain if terrain in [21,42] else 0,style,pos,1.0)
+		batch(groups,terrain if terrain in [21,42] else 0,(flags>>8)&15 if terrain==21 else style,pos,1.0)
 		if flags&8: batch(groups,1,0,pos,1.0)
 		if flags&2: batch(groups,61,15,pos+Vector3.UP*0.48,1.0)
 		if flags&4 and layer==2: batch(groups,60,15,pos+Vector3.UP*0.065,1.0)
@@ -283,11 +287,12 @@ func refresh_chunk(key:Vector2i):
 			continue
 		if hide_buildings and id not in [1,34]: continue
 		if id in [43,44,45]:
+			if terrain==21: continue
 			batch(groups,id,style,pos,1.0)
 			continue
 		pos+=Vector3(1,0,1)*(span-1)*0.5
 		if id not in [24,49,78]:
-			batch(groups,id,mask if id==75 else (style%3 if id in [14,5] else 0),pos,span,bool(flags&1))
+			batch(groups,id,mask if id in [17,75,79] else (style%3 if id in [14,5] else 0),pos,span,bool(flags&1))
 		if flags&16: batch(groups,34,0,pos+Vector3.UP*span*0.32,span*0.8)
 		if flags&32:
 			for j in 7: batch(groups,301,0,pos+Vector3((j-3)*0.14,0.04,span*0.49),1.0)
@@ -306,7 +311,7 @@ func refresh_chunk(key:Vector2i):
 		for i in rows.size():
 			mm.set_instance_transform(i,rows[i][0])
 			mm.set_instance_color(i,Color.WHITE)
-			mm.set_instance_custom_data(i,Color(float(rows[i][1]),0,0,1))
+			mm.set_instance_custom_data(i,Color(float(rows[i][1]),kind.y/15.0 if kind.x==21 else 0.0,0,1))
 		var mi:=MultiMeshInstance3D.new()
 		mi.multimesh=mm
 		if kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -357,7 +362,7 @@ func _traffic(region:Rect2i):
 			if pedestrian: pos+=forward.cross(Vector3.UP)*0.40
 			elif not elevated: pos+=forward.cross(Vector3.UP)*0.18
 		var priority:int=0 if asset in ["Actor/firetruck","Actor/ambulance","Actor/policecar","Actor/pumpwagon","Actor/bus","Actor/train"] else 1
-		actors_to_draw.append([priority,ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset,(records[i+6]&4)!=0])
+		actors_to_draw.append([priority,ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset,(records[i+6]&(256 if boat else 4))!=0,(records[i+6]&16)!=0])
 	actors_to_draw.sort_custom(func(a,b):return a[0]<b[0])
 	for row in actors_to_draw:
 		var id:int=row[1]
@@ -365,8 +370,8 @@ func _traffic(region:Rect2i):
 		if not row[4] and not row[5]:
 			var overlap:=false
 			for p in occupied:
-				if p.distance_squared_to(pos)<0.24: overlap=true;break
-			if overlap: continue
+				if p.distance_squared_to(pos)<0.10: overlap=true;break
+			if overlap and not row[8]: continue
 			occupied.append(pos)
 		if count==actors.size():
 			var obj:=MeshInstance3D.new()
@@ -378,11 +383,23 @@ func _traffic(region:Rect2i):
 		actor.position=pos
 		actor.rotation.y=row[3]
 		actor.show()
+		if row[5] and not row[7]:
+			# The wake stays within the boat's water parcel and does not cast a shadow.
+			_fx(fx,408,int(visual_time/140.0)%6,Vector3(pos.x,-0.043,pos.z),0.8 if id==315 else 0.55,row[3])
+			fx+=1
 		count+=1
 	for i in range(count,actors.size()): actors[i].hide()
 	fx=_holiday_and_aircraft(fx,region)
 	for i in range(fx,effects.size()):effects[i].hide()
 	_animate_buildings()
+
+func _district_outline(a:Vector2i,b:Vector2i,col:Color):
+	# A one-tile-wide translucent perimeter, matching the 2D district overlay.
+	_overlay(a,Vector2i(b.x,a.y),col)
+	if b.y>a.y: _overlay(Vector2i(a.x,b.y),b,col)
+	if b.y>a.y+1:
+		_overlay(a+Vector2i(0,1),Vector2i(a.x,b.y-1),col)
+		if b.x>a.x: _overlay(Vector2i(b.x,a.y+1),b-Vector2i(0,1),col)
 
 func _overlay(a:Vector2i,b:Vector2i,col:Color):
 	var tile:=MeshInstance3D.new()
@@ -404,6 +421,7 @@ func update_view():
 	env.fog_light_color=env.background_color
 	models.mat.set_shader_parameter("dusk",darkness)
 	models.mat.set_shader_parameter("snow",snow)
+	models.mat.set_shader_parameter("water_weather",1.0 if weather==3 else (0.55 if weather==2 else 0.0))
 	var flags:=int(hide_buildings)+layer*2
 	if last_flags!=flags:
 		clear_chunks()
@@ -433,15 +451,18 @@ func update_view():
 			last_update=t
 		last_region=region
 	if t-last_actor>=65:
-		_traffic(Rect2i(center-Vector2i.ONE*19,Vector2i.ONE*39))
+		var actor_radius:=mini(radius,32)
+		_traffic(Rect2i(center-Vector2i.ONE*actor_radius,Vector2i.ONE*(actor_radius*2+1)))
 		last_actor=t
-	var fingerprint:=hash([show_districts,districts,survey_group,region if survey_group else 0])
+	var fingerprint:=hash([show_districts,districts,mayor_zone_start,mayor_zone_end,survey_group,region if survey_group else 0])
 	if fingerprint!=overlay_hash:
 		overlay_hash=fingerprint
 		for child in overlays.get_children():child.queue_free()
 		if show_districts:
 			for d:Dictionary in districts:
-				_overlay(d.start,d.end,Color.from_hsv(d.type*0.112,0.65,0.98,0.23))
+				_district_outline(d.start,d.end,Color(DISTRICT_COLORS[d.type],0.55))
+			if mayor_zone_start!=INVALID_TILE:
+				_district_outline(mayor_zone_start,mayor_zone_end,Color(DISTRICT_COLORS[9],0.55))
 		if survey_group:
 			var deposits:PackedInt32Array=engine.deposit_tiles(region,survey_group)
 			for i in range(0,deposits.size(),3):
@@ -453,7 +474,7 @@ func update_view():
 		var b:=hover+Vector2i.ONE*(footprint-1) if zone_start==INVALID_TILE else hover.max(zone_start)
 		marker.position=Vector3((a.x+b.x)*0.5,0.075,(a.y+b.y)*0.5)
 		marker.scale=Vector3(b.x-a.x+0.975,0.017,b.y-a.y+0.975)
-		marker.material_override.albedo_color=Color(0.19,0.88,0.13,0.42) if can_place else Color(1,0.24,0.14,0.48)
+		marker.material_override.albedo_color=Color(DISTRICT_COLORS[zone_type],0.32) if zone_type>0 and can_place else (Color(0.19,0.88,0.13,0.42) if can_place else Color(1,0.24,0.14,0.48))
 
 var property_view:=false
 var property_overlay:MeshInstance3D
@@ -552,6 +573,16 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 				_fx(fx,406,int(visual_time/130.0)%12,pos+Vector3(0.261,0.011,0.134)*span,span)
 				fx+=1
 				_fx(fx,400,int(visual_time/155.0)%8,pos+Vector3(0.313,0.101,-0.045)*span,span*0.177)
+				fx+=1
+			if id in [10,12,18,27,29,74,81,84,94,95,96,99] and (d[i+5]&64)!=0:
+				for chimney in [-0.30,-0.12]:
+					_fx(fx,400,int(visual_time/170.0+p.x)%8,pos+Vector3(chimney,0.695,-0.375)*span,span*0.22)
+					fx+=1
+			if id in [17,79] and (d[i+5]&64)!=0:
+				var angle:float=(1-d[i+6])*PI*0.5
+				var phase:=sin(visual_time/1800.0+p.x)
+				var local:=Vector3(phase*0.24,0.06,0.35).rotated(Vector3.UP,angle)
+				_fx(fx,301,int(visual_time/125.0)%8,pos+local*span,0.92,angle+(0.0 if cos(visual_time/1800.0+p.x)>0 else PI))
 				fx+=1
 			if id==28 and (d[i+5]&64)!=0:
 				_fx(fx,407,int(visual_time/85.0)%16,pos+Vector3(0.31,0.1,0.34)*span,span)

@@ -26,6 +26,7 @@ func _init():
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 uniform float snow = 0.0;
+uniform float water_weather = 0.0;
 uniform sampler2D grass_texture : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D slate_texture : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D brick_texture : source_color, repeat_enable, filter_linear_mipmap;
@@ -36,8 +37,12 @@ uniform float dusk = 0.0;
 varying float up;
 varying vec3 wp;
 varying float powered;
+varying float shore_mask;
+varying vec2 tile_local;
 void vertex(){
 	powered = INSTANCE_CUSTOM.r;
+	shore_mask = floor(INSTANCE_CUSTOM.g * 15.0 + 0.5);
+	tile_local = VERTEX.xz;
 	up = (MODEL_NORMAL_MATRIX * NORMAL).y;
 	wp = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 }
@@ -65,6 +70,9 @@ void fragment(){
 	if (pigment.a>0.90 && pigment.a<0.96) {
 		vec3 frost = vec3(0.78,0.83,0.81) + (grain-0.5)*0.36;
 		tint=mix(tint,frost,0.74*cover);
+	} else if(pigment.a>0.195 && pigment.a<0.215) {
+		tint=mix(tint,vec3(0.70,0.70,0.63),0.24*grain);
+		tint=mix(tint,vec3(0.79,0.82,0.79),cover*0.42);
 	} else if(pigment.a>0.14 && pigment.a<0.19) {
 		float detail = texture(grass_texture,(wp.xz+wp.yy*0.65)*0.95).r;
 		tint=tint*(0.79+0.51*detail);
@@ -76,9 +84,20 @@ void fragment(){
 		tint=mix(tint,vec3(0.76,0.80,0.78),cover*retention);
 	}
 	if(pigment.a>0.10 && pigment.a<0.14) {
-		float wave=sin(wp.x*13.0+wp.z*6.0+TIME*1.8)*sin(wp.z*17.0-wp.x*5.0-TIME*1.3);
-		float ripple=pow(max(0.,wave),6.);
-		tint=mix(vec3(0.19,0.36,0.57),vec3(0.45,0.64,0.74),0.27+0.42*ripple);
+		float clock = TIME * (1.0 + water_weather * 0.85);
+		float wave = sin(wp.x*13.0+wp.z*6.0+clock*1.8)*sin(wp.z*17.0-wp.x*5.0-clock*1.3);
+		float ripple = pow(max(0.,wave),6.);
+		tint=mix(vec3(0.17,0.31,0.54),vec3(0.48,0.64,0.75),0.18+0.38*ripple);
+		float bank=2.0;
+		if(mod(shore_mask,2.0)>0.5) bank=min(bank,0.5-tile_local.x);
+		if(mod(floor(shore_mask/2.0),2.0)>0.5) bank=min(bank,0.5-tile_local.y);
+		if(mod(floor(shore_mask/4.0),2.0)>0.5) bank=min(bank,0.5+tile_local.x);
+		if(mod(floor(shore_mask/8.0),2.0)>0.5) bank=min(bank,0.5+tile_local.y);
+		float crest=0.12+0.07*sin(clock*2.1+wp.x*4.0+wp.z*4.0);
+		float foam=(1.0-smoothstep(0.016,0.046,abs(bank-crest)))*(1.0-smoothstep(0.14,0.27,bank));
+		foam *= 0.55+0.35*grain+0.1*water_weather;
+		if(up>0.6) tint=mix(tint,vec3(0.76,0.87,0.88),foam);
+		tint*=1.0-water_weather*0.14;
 	}
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
 	if (!OUTPUT_IS_SRGB) { tint=pow(tint,vec3(2.2)); }
@@ -98,6 +117,7 @@ func paint(c:int) -> Color:
 		var col := Color.hex((c<<8)|255)
 		if c == GLASS: col.a = 0.55
 		elif c == 0x3c66a5: col.a = 0.12
+		elif c == 0xb0aa91: col.a = 0.205
 		elif c in [0x52565b,0x6c6156]: col.a = 0.22
 		elif c in [0x577139,0x85a352,0x88ac59,0x87a957,0x84a854,0x91b15e,0x709939]: col.a=0.93
 		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,0x334631,0x42593a,0x577049,0x66774b]: col.a=0.16
@@ -174,8 +194,8 @@ func tree(x:float,z:float,s:float,style:int):
 	# irregular crowns. Match the three source densities rather than conifers.
 	var trunks:=style+1
 	for t in trunks:
-		var tx:float=x+(0.23*cos(t*TAU/3.0) if trunks>1 else 0.0)
-		var tz:float=z+(0.23*sin(t*TAU/3.0) if trunks>1 else 0.0)
+		var tx:float=x+(0.18*minf(s,1.0)*cos(t*TAU/3.0) if trunks>1 else 0.0)
+		var tz:float=z+(0.18*minf(s,1.0)*sin(t*TAU/3.0) if trunks>1 else 0.0)
 		var h:float=s*(1.0-0.12*t)
 		round_part(tx,tz,0,h*0.045,h*0.021,h*0.64,OAK,7)
 		for j in 7:
@@ -488,6 +508,51 @@ func farm(v:int):
 	shed(-0.205,-0.284,0.011,0.178,0.196,0.113,0x9e5040,SLATE)
 	shed(0.172,-0.28,0.011,0.15,0.16,0.083,0x85654a,0x906955)
 
+# Two distinct waterfront lots, inspired by the source's harbour and fishing
+# art. The bridge supplies the real adjacent navigable-water direction.
+func waterfront(id:int,side:int):
+	var saved:=painting
+	painting=Transform3D(Basis(Vector3.UP,(1-side)*PI*0.5),Vector3.ZERO)
+	box(0,0,0,0.97,0.97,0.023,0x577139)
+	box(0,0.29,0.015,0.97,0.42,0.05,STONE)
+	for i in 8:
+		box(-0.44+i*0.125,0.495,0.025,0.12,0.055,0.045,0xc4af8a)
+		if i%2==0: round_part(-0.44+i*0.125,0.46,0.062,0.024,0.025,0.061,OAK,8)
+	if id==79:
+		shed(0.05,-0.11,0.03,0.53,0.50,0.34,0xb19770,COPPER)
+		roof(0.05,-0.11,0.37,0.58,0.55,0.19,COPPER,0.70)
+		box(0.17,-0.21,0.43,0.085,0.075,0.19,0x9e684d)
+		box(0.05,0.147,0.07,0.19,0.03,0.235,OAK)
+		for x in [-0.35,-0.09]:
+			box(x,0.15,0.06,0.023,0.026,0.25,OAK)
+		roof(-0.22,0.12,0.31,0.34,0.30,0.056,COPPER)
+		for j in 5:
+			box(-0.33+j*0.051,0.16,0.14,0.012,0.025,0.11,0x9c835a)
+	else:
+		block(0,-0.09,0.025,0.66,0.47,2,0.15,0xb0634b)
+		roof(0,-0.09,0.35,0.73,0.55,0.17,COPPER,0.94)
+		box(0,0.157,0.034,0.21,0.025,0.22,OAK)
+		for side_col in [-1,1]:
+			box(side_col*0.34,0.143,0.03,0.025,0.033,0.32,IVORY)
+			box(side_col*0.18,0.143,0.03,0.025,0.033,0.32,IVORY)
+		# Quayside crane with articulated boom and hanging cargo.
+		box(-0.36,0.24,0.065,0.13,0.13,0.052,STONE)
+		box(-0.36,0.24,0.116,0.032,0.038,0.32,0x53675b)
+		var crane:=painting
+		painting=crane*Transform3D(Basis(Vector3.BACK,-0.78),Vector3(-0.36,0.43,0.24))
+		box(0,0,0,0.031,0.031,0.28,0x526f60)
+		painting=crane
+		box(-0.17,0.24,0.28,0.008,0.008,0.25,OAK)
+		box(-0.17,0.24,0.24,0.09,0.09,0.065,0xc69354)
+	for j in 6:
+		var x:float=0.15+(j%3)*0.080
+		var z:float=0.24+floori(j/3.0)*0.08
+		if j%2==0: round_part(x,z,0.065,0.031,0.035,0.073,0xa07843,8)
+		else:
+			box(x,z,0.065,0.065,0.065,0.07,0xd4a360)
+			box(x,z,0.135,0.065,0.014,0.006,OAK)
+	painting=saved
+
 func business(id:int,variant:=0):
 	box(0,0,0,0.985,0.985,0.033,PATH)
 	if id in [93,2,82]:
@@ -694,6 +759,13 @@ func moving_model(id:int,gait:int):
 			painting=save
 		box(-length*0.11,0,0.041,length*0.38,width*0.72,0.075,IVORY)
 		box(-length*0.11,0,0.104,length*0.42,width*0.81,0.02,COPPER)
+		if id==314:
+			for j in 3: round_part(length*0.23,(j-1)*width*0.22,0.035,0.024,0.026,0.035,0xb28e59,7)
+			box(0.09,0,0.04,0.012,0.012,0.17,OAK)
+		elif id==315:
+			for j in 3:
+				box(length*(0.12+j*0.09),0,0.031,length*0.08,width*0.65,0.062,[0xb96b46,0x6a8080,0x8b7753][j])
+			round_part(-length*0.22,0,0.12,0.025,0.02,0.10,SLATE,8)
 		return
 	var length:=0.61 if id in [302,313] else 0.38
 	var width:=0.145 if id!=313 else 0.19
@@ -707,7 +779,14 @@ func moving_model(id:int,gait:int):
 	if id in [309,310,311]: box(0,0,0.175,0.078,0.04,0.018,0xc74b35 if id==309 else 0x3e7db1)
 
 func effect_model(id:int,v:int):
-	if id==407:
+	if id==408:
+		for j in 3:
+			var saved:=painting
+			for side in [-1,1]:
+				painting=Transform3D(Basis(Vector3.UP,side*0.38),Vector3(-0.27-j*0.09,0,side*(0.045+j*0.022)))
+				box(0,0,0.005,0.10,0.011,0.006,0xc4dde0)
+			painting=saved
+	elif id==407:
 		# Moving mill mechanism: the spoke geometry rotates only while producing.
 		var saved:=painting
 		painting=Transform3D(Basis(Vector3.BACK,v*TAU/16),Vector3(0,0.095,0))
@@ -768,11 +847,15 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 	painting=Transform3D.IDENTITY
 	if id in [0,42,21]:
 		var col:int=[0x88ac59,0x87a957,0x84a854,0x91b15e][variant%4]
-		box(0,0,-0.24,1.001,1.001,0.192 if id==21 else 0.24,0x3c66a5 if id==21 else (0xd9b87e if id==42 else col))
+		box(0,0,-0.24,1.001,1.001,0.192 if id==21 else 0.24,0x3c66a5 if id==21 else (0xb0aa91 if id==42 else col))
+	elif id in [17,79]: waterfront(id,variant%4)
 	elif id==14: forestry(variant%3)
 	elif id==5: farm(variant%3)
 	elif id in [43,44,45]:
-		tree(0,0,1.01+variant*0.112,id-43)
+		# Keep coastal tree crowns within their own land parcel.
+		painting=Transform3D(Basis.IDENTITY.scaled(Vector3(0.79,1.0,0.79)),Vector3.ZERO)
+		tree(0,0,0.92+variant*0.085,id-43)
+		painting=Transform3D.IDENTITY
 	elif id in [7,9,11,46,47,48,60,61]:
 		transport(id,variant)
 	elif id in [4,33,36,37,38,39,40,64,65,66,101,102,103,104,106]:

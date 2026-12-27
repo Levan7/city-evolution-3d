@@ -1,14 +1,26 @@
-# City Evolution 3D • Godot Alpha 5
+# City Evolution 3D • Godot Alpha 6
 
 Separate desktop port based on the most recent available Preview 38 Hotfix 3 working-tree snapshot (the validation work based on commit 1e39151). The native simulation was refreshed from that snapshot, with only the display adapter change in resources.hpp. This retains the original economic rules, build restrictions, technology thresholds, map sizes and saves. The remote repository could not be independently refreshed, so code newer than this snapshot is not verified.
 
-## Alpha 5
+[Support City Evolution on Ko-fi](https://ko-fi.com/levan4kgaming)
+
+## Alpha 6 — sidebar and world interaction parity
+
+- Restored the original Stats table (including the native consumer-goods readiness value), all three finance pages, and Eco population, unemployment, starvation, sustainability and FPS graphs. Use the arrow buttons while on the $ tab to cycle Cash flow, Other costs and Population.
+- Street actors turn around at route endpoints and recover from road edits instead of disappearing at their destinations; directed lanes permit opposing traffic. Visual overlap and routing at busy intersections still need live stress testing.
+- District drawing has a translucent preview, source-matched boundary colours, a name prompt, saved visibility, and mayor work-area boundaries.
+- Water now has animated shoreline foam, weather-dependent surface ripples and highlights, moving boat wakes, and persistent vessel paths. The water surface/shore mask and tree placement come from the native tile map. Tree crowns are contained more closely to their land parcel. Fishing stations and ports have dedicated waterfront models aligned to the actual shoreline; operating factories and dock workers gain state-driven animation.
+- F10 toggles an internal FPS counter; F8 cycles shadow quality. These controls are a diagnostic alternative to external FPS overlays, not a verified fix for Bandicam's graphics-driver interaction.
+- One desktop Actions workflow builds Windows and Linux in parallel, with headless tests and package startup checks. Linux detects a live Wayland socket and uses native Wayland; X11 is used when a Wayland socket is absent and can be explicitly selected.
+- Regression tests cover the sidebar data, finance paging, district save/load, street return and road edits, shoreline flags and boat placement. The per-world RNG / save reproducibility issue affects the original shared simulation as well and needs a coordinated 2D + 3D change; this update does not change the economic simulation.
+
+## Alpha 5 (previous)
 
 - Desktop-style tabbed civic windows, native Budget / public services controls and transport fares, including airports.
 - Road and other linear tool previews before release; Ctrl swaps the L-shaped route direction, Escape cancels.
 - Right drag pans, Z + click zooms in, Shift + Z + click zooms out, and screen edges scroll.
 - Title and UI click effects, animated water, denser weather particles, retuned sunlight and shadow cascades, and operating-state effects for selected buildings.
-- CI executes a civic regression test and retains Linux build logs. The exact prior Linux failure still needs the Actions log.
+- CI executes a civic regression test and retains Linux build logs. The AppImage launcher no longer passes the unsupported --main-pack path override.
 
 ## Alpha 4 (previous)
 
@@ -34,9 +46,9 @@ The source tree excludes generated binaries and editor caches. Build the native 
 
 ## Windows and GitHub
 
-The portable Windows package opens with CityEvolution3D.exe after full extraction. Run-With-Log.bat records startup and title clicks in launch.log. The separate Git bundle can be cloned locally with `git clone CityEvolution-3D-Alpha4.bundle city-evolution-3d`. Keep the Godot and native folders at the repository root. The repository is local and does not contain GitHub credentials, remotes or release binaries.
+The portable Windows package opens with CityEvolution3D.exe after full extraction.
 
-The workflow in `.github/workflows/godot-windows.yml` builds on pushes to main, pull requests and manual dispatch. It uses a compiler cache, imports the project, runs the headless suites, exports with matching Godot 4.8 templates and smoke-tests the Windows executable. Download the artifact from the completed run. The workflow has not yet run on a GitHub runner. GPU rendering still needs separate verification.
+The workflow in `.github/workflows/desktop.yml` builds on pushes to main, pull requests and manual dispatch. It uses separate parallel Windows and Linux jobs, compiler caches, matching Godot 4.8 templates, headless tests and package startup checks. Both artifacts will appear in the same Actions run. Hardware rendering still needs separate verification.
 
 ## Camera and controls
 
@@ -58,6 +70,8 @@ The workflow in `.github/workflows/godot-windows.yml` builds on pushes to main, 
 | Route preview | Drag left; Ctrl switches bend, release commits, Escape cancels |
 | Hide tall buildings | H |
 | Pause, quick save, quick load | Space, F5, F9 |
+| Shadow quality | F8 |
+| In-game FPS counter | F10 |
 
 Flight captures the pointer and disables construction while exploring. Flight can pass through buildings. Quick saves and preferences use the separate City Evolution 3D Alpha data directory. Use copies of desktop saves for tests. Opening and saving use the native gzip XML format.
 
@@ -89,6 +103,8 @@ godot --headless --path game -s parity_test.gd
 godot --headless --path game -s hud_test.gd
 godot --headless --path game -s integration.gd
 godot --headless --path game -s scenarios_test.gd
+godot --headless --path game -s civic_test.gd
+godot --headless --path game -s alpha6_test.gd
 ```
 
 All five Linux headless suites passed, including seven scenarios and all six map sizes (50–400), HUD checks at three screen resolutions, construction, camera movement, save/reload, market control, property, City Times, goals, early-era traffic and changing animated meshes, and the holiday clock. See TEST-RESULTS.txt. A graphical desktop was unavailable for interactive testing, shader verification, audio playback and frame-rate checks.
@@ -101,9 +117,8 @@ All five Linux headless suites passed, including seven scenarios and all six map
 
 ## Linux AppImage workflow
 
-The Linux AppImage workflow runs independently of Windows on pushes to main,
-pull requests and manual dispatch. It builds the simulation on Ubuntu 24.04,
-runs the five headless test suites, exports Godot's Linux release, packages an
+The Linux AppImage job runs alongside Windows in the desktop workflow. It builds the simulation on Ubuntu 24.04,
+runs the seven headless test suites, exports Godot's Linux release, packages an
 x86-64 AppImage, and smoke-tests the packaged title screen before uploading.
 The AppImage includes the native module, Godot executable and assets; it does
 not include an editor or compiler. It targets recent Linux x86-64 systems.
@@ -112,9 +127,32 @@ Download the Linux AppImage artifact from a successful Actions run, extract the
 artifact ZIP, and launch the AppImage:
 
 ```sh
-chmod +x CityEvolution-38.3-Godot3D-Alpha5-Linux-x86_64.AppImage
-./CityEvolution-38.3-Godot3D-Alpha5-Linux-x86_64.AppImage
+chmod +x CityEvolution-38.3-Godot3D-Alpha6-Linux-x86_64.AppImage
+./CityEvolution-38.3-Godot3D-Alpha6-Linux-x86_64.AppImage
 ```
 
 If FUSE mounting is unavailable, add `--appimage-extract-and-run`. The workflow
 tests headless startup, which does not establish GPU rendering parity.
+
+
+The launcher selects native Wayland when the session provides a Wayland socket.
+If a compositor or driver is incompatible, force the X11 backend:
+
+```sh
+CE_DISPLAY_DRIVER=x11 ./CityEvolution-38.3-Godot3D-Alpha6-Linux-x86_64.AppImage
+```
+
+You can also explicitly set `CE_DISPLAY_DRIVER=wayland`. Headless and explicit
+Godot `--display-driver` arguments take precedence.
+
+## Audit notes
+
+The 192/250 literal label audit is a useful checklist, not a feature-parity percentage:
+the Godot title/settings/build data is partly generated from desktop JSON, and many
+civic controls generate their captions from state. The audit found all 97 original
+building IDs. The current source still needs side-by-side live rendering tests, real
+Windows and Wayland GPU tests, bidirectional 2D/3D save round-trips, and a shared
+per-world RNG implementation with serialized state to establish day-by-day parity.
+Run the non-gating native replay diagnostic with
+`godot --headless --path game -s audit_replay.gd`. It loads the same save twice and
+prints day, population, treasury, technology and building counts without UI frames.
