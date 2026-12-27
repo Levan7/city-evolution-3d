@@ -69,7 +69,7 @@ void fragment(){
 	float cover = smoothstep(0.48,0.95,up)*snow;
 	if (pigment.a>0.90 && pigment.a<0.96) {
 		vec3 frost = vec3(0.78,0.83,0.81) + (grain-0.5)*0.36;
-		tint=mix(tint,frost,0.74*cover);
+		tint=mix(tint,frost,0.67*cover);
 	} else if(pigment.a>0.195 && pigment.a<0.215) {
 		tint=mix(tint,vec3(0.70,0.70,0.63),0.24*grain);
 		tint=mix(tint,vec3(0.79,0.82,0.79),cover*0.42);
@@ -84,27 +84,38 @@ void fragment(){
 		tint=mix(tint,vec3(0.76,0.80,0.78),cover*retention);
 	}
 	if(pigment.a>0.10 && pigment.a<0.14) {
-		float clock = TIME * (1.0 + water_weather * 0.85);
-		float wave = sin(wp.x*13.0+wp.z*6.0+clock*1.8)*sin(wp.z*17.0-wp.x*5.0-clock*1.3);
-		float ripple = pow(max(0.,wave),6.);
-		tint=mix(vec3(0.17,0.31,0.54),vec3(0.48,0.64,0.75),0.18+0.38*ripple);
+		float clock = TIME * (1.0 + water_weather * 0.55);
+		// World-space waves stay continuous across tile and chunk boundaries.
+		vec2 p = wp.xz;
+		float swell = sin(dot(p,vec2(3.8,2.3))-clock*1.7);
+		float crosswave = sin(dot(p,vec2(-4.6,8.2))+clock*1.2);
+		float chop = sin(dot(p,vec2(15.1,21.0))-clock*3.2);
+		float wave = 0.5*swell+0.28*crosswave+0.15*chop;
+		float gloss = pow(max(0.,0.55+0.45*sin(dot(p,vec2(10.1,6.9))-clock*1.4+crosswave)),9.);
+		tint=mix(vec3(0.15,0.27,0.42),vec3(0.33,0.52,0.61),0.45+wave*0.35);
+		tint+=gloss*vec3(0.095,0.13,0.14);
 		float bank=2.0;
 		if(mod(shore_mask,2.0)>0.5) bank=min(bank,0.5-tile_local.x);
 		if(mod(floor(shore_mask/2.0),2.0)>0.5) bank=min(bank,0.5-tile_local.y);
 		if(mod(floor(shore_mask/4.0),2.0)>0.5) bank=min(bank,0.5+tile_local.x);
 		if(mod(floor(shore_mask/8.0),2.0)>0.5) bank=min(bank,0.5+tile_local.y);
-		float crest=0.12+0.07*sin(clock*2.1+wp.x*4.0+wp.z*4.0);
-		float foam=(1.0-smoothstep(0.016,0.046,abs(bank-crest)))*(1.0-smoothstep(0.14,0.27,bank));
-		foam *= 0.55+0.35*grain+0.1*water_weather;
-		if(up>0.6) tint=mix(tint,vec3(0.76,0.87,0.88),foam);
-		tint*=1.0-water_weather*0.14;
+		// Two advancing breakers, dissipating into translucent wash on the bank.
+		float along = sin(p.x*4.3+p.y*3.7)*0.037 + sin(p.x*13.0-p.y*11.0)*0.015;
+		float phase = fract(bank*2.9+clock*0.48+along);
+		float breaker = smoothstep(0.66,0.88,phase)*(1.0-smoothstep(0.88,0.99,phase));
+		float swash = (1.0-smoothstep(0.025,0.19,bank))*(0.42+0.40*sin(clock*3.015+along*6.0));
+		float foam = clamp((breaker*0.78+swash)*(1.0-smoothstep(0.29,0.48,bank))*(0.68+0.32*grain),0.,0.85);
+		float shallows=1.0-smoothstep(0.03,0.43,bank);
+		tint=mix(tint,vec3(0.30,0.45,0.43),shallows*0.57);
+		if(up>0.6) tint=mix(tint,vec3(0.78,0.84,0.81),foam);
+		tint*=1.0-water_weather*0.18;
 	}
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
 	if (!OUTPUT_IS_SRGB) { tint=pow(tint,vec3(2.2)); }
 	ALBEDO=tint;
 	ROUGHNESS = 0.86;
 	if(pigment.a>0.49 && pigment.a<0.59 && powered>0.5){
-		EMISSION = vec3(1.,0.55,0.16)*dusk*1.3;
+		EMISSION = vec3(1.,0.60,0.23)*smoothstep(0.22,0.92,dusk)*1.25;
 	}
 }
 """
@@ -604,7 +615,40 @@ func business(id:int,variant:=0):
 				box(0,0.225,0.34,0.035,0.025,0.10,0xb94432)
 				box(0,0.226,0.37,0.10,0.025,0.035,0xb94432)
 		for t in [-1,1]: shrub(t*0.39,0.36,0.04,0.045,HEDGE)
-	elif id in [8,15,16,97]:
+	elif id==16:
+		# Fenced municipal disposal yard, office, roofed sorting area and loader.
+		box(0,0,0.033,0.90,0.90,0.008,0x9f8a62)
+		shed(0.26,-0.28,0.043,0.33,0.28,0.21,0xc5b495,SLATE)
+		for x in [-0.39,0.39]:
+			for j in 6:box(x,-0.38+j*0.15,0.04,0.018,0.018,0.17,0x7f837b)
+			box(x,0,0.12,0.012,0.77,0.027,0x90998b)
+		for j in 6:
+			box(-0.39+j*0.15,-0.40,0.04,0.018,0.018,0.17,0x7f837b)
+		box(0,-0.40,0.12,0.80,0.012,0.03,0x90998b)
+		for j in 3:
+			box(-0.25+j*0.21,0.28,0.045,0.18,0.22,0.12,0x817d70)
+			box(-0.25+j*0.21,0.28,0.165,0.16,0.19,0.025,0x566c57)
+		for j in 10+variant*18:
+			var x:=sin(j*4.81)*0.25
+			var z:=cos(j*3.71)*0.18+0.01
+			box(x,z,0.044+0.014*(j%3),0.055,0.065,0.025,[0x6e6052,0xa39b82,0x68867a,0xbb8050][j%4])
+		box(-0.25,-0.22,0.072,0.19,0.13,0.085,0xc59d45)
+		box(-0.27,-0.22,0.15,0.09,0.086,0.083,GLASS)
+		for x in [-0.32,-0.19]:
+			for z in [-0.285,-0.155]:wheel(x,z,0.07,0.045,0x393732)
+		box(-0.12,-0.22,0.05,0.09,0.16,0.04,0x595b55)
+	elif id==20:
+		# Urban mine / recyclable goods sorting shed and salvage piles.
+		box(0,0,0.034,0.91,0.91,0.011,0x9f8a62)
+		shed(0.04,-0.17,0.045,0.68,0.43,0.22,0xa3977f,SLATE)
+		box(0.04,0.05,0.045,0.38,0.028,0.19,0x3f4643)
+		for i in 3:
+			box(-0.28+i*0.23,0.28,0.05,0.18,0.21,0.10,[0x688170,0xad8a4c,0x627f91][i])
+			box(-0.28+i*0.23,0.28,0.15,0.19,0.22,0.02,0xa29a83)
+		for j in 20:
+			shrub(-0.36+0.07*(j%4),-0.39+0.04*(j/4),0.055,0.045,[0x7c7769,0x918d83,0x535950][j%3])
+		for j in 4:box(0.38,-0.32+j*0.1,0.05,0.10,0.083,0.08,0xb29365)
+	elif id in [8,15,97]:
 		for j in 6: box(0,0,0.034+j*0.015,0.92-j*0.14,0.92-j*0.14,0.015,0xbd946d-j*0x18120c)
 	elif id in [31,70,76,77]:
 		box(0,0,0.04,0.94,0.67,0.015,HEDGE if id in [31,70] else SLATE)
@@ -619,6 +663,21 @@ func business(id:int,variant:=0):
 		if id not in [51,71,87]:
 			for j in 2:
 				for i in 6: round_part(j*0.18-0.3,-0.375,0.034+i*0.11,0.065-i*0.004,0.061-i*0.004,0.11,IVORY if i%2 else TERRACOTTA)
+	elif id==56:
+		# Original terminal has a central brick ticket hall and green roof wings.
+		box(0,0,0.034,0.94,0.90,0.013,0x9f8a62)
+		block(0,-0.22,0.049,0.43,0.34,1,0.22,0xc9b196)
+		roof(0,-0.22,0.28,0.49,0.39,0.13,COPPER)
+		box(0,-0.035,0.05,0.14,0.02,0.20,GLASS)
+		for side in [-1,1]:
+			roof(side*0.32,-0.01,0.25,0.29,0.41,0.095,COPPER)
+			for z in [-0.18,0.15]:
+				box(side*0.43,z,0.045,0.029,0.029,0.207,OAK)
+			box(side*0.32,0.05,0.071,0.20,0.12,0.036,OAK)
+			box(side*0.23,0.28,0.05,0.035,0.09,0.006,IVORY)
+			box(side*0.38,0.29,0.046,0.10,0.28,0.008,0x66666a)
+		round_part(0,0.28,0.05,0.14,0.13,0.017,STONE,12)
+		for j in 8: shrub(cos(j*TAU/8)*0.1,0.28+sin(j*TAU/8)*0.1,0.07,0.038,HEDGE)
 	elif id==55:
 		box(0,-0.16,0.035,0.74,0.03,0.38,0x426b77)
 		for t in [-1,1]: box(t*0.353,0,0.035,0.042,0.36,0.38,0x668c97)
@@ -874,6 +933,10 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 		for i in 4:
 			box((i-1.5)*0.196,0,0,0.14,0.52,0.062*(i+1),0x493626)
 			if id==34: round_part((i-1.5)*0.196,0,0.122,0.197,0,0.55+i*0.076,0xf26a28)
+	elif id==409:
+		box(0.38,0.38,0.045,0.025,0.025,0.54,0x4b514e)
+		box(0.30,0.38,0.55,0.18,0.022,0.022,0x4b514e)
+		box(0.22,0.38,0.53,0.072,0.065,0.034,GLASS)
 	elif id>=400:
 		effect_model(id,variant)
 	elif id>=300:

@@ -131,7 +131,7 @@ func settings():
 	fields.resolutionParagraph.text="%d × %d"%[get_window().size.x,get_window().size.y]
 	fields.WorldLenParagraph.text=str(game.SIZES[size_index])
 	fields.Soundtrack.text="Soundtrack · "+("Classic" if game.playlist==game.CLASSIC else "Default")
-	fields.musicParagraph.text=game.playlist[posmod(game.track-1,game.playlist.size())].get_basename().replace("_"," ") if game.music_on else "Music off"
+	fields.musicParagraph.text=game.playlist[game.track].get_basename().replace("_"," ") if game.music_on else "Music off"
 	for k in ["MusicVolumeMinus","BackgroundMusic","MusicVolumePlus"]: fields[k].tooltip_text="Music %d%%"%game.music_volume
 	for k in ["FXVolumeMinus","SoundFX","FXVolumePlus"]: fields[k].tooltip_text="Effects %d%%"%game.effects_volume
 
@@ -152,7 +152,10 @@ func act(id:String):
 				fields.WithVillage.button_pressed=false
 				fields.WithoutTrees.button_pressed=true
 		elif id.begins_with("File"): scenario=int(id.substr(4))
-		elif id.begins_with("MapSize"): size_index=posmod(size_index+step,game.SIZES.size())
+		elif id.begins_with("MapSize"):
+			size_index=posmod(size_index+step,game.SIZES.size())
+			game.config.set_value("world","size_index",size_index)
+			game._save_preferences()
 		elif id=="WorldSeed": world_seed=randi()
 		elif id=="WorldGoal": goal=(goal+1)%game.GOALS.size()
 		elif id=="StartButton":
@@ -166,7 +169,7 @@ func act(id:String):
 				if id=="Soundtrack":
 					game.playlist=game.AMBIENT if game.playlist==game.CLASSIC else game.CLASSIC
 					game.track=0
-				elif id=="TrackPrev": game.track=posmod(game.track-2,game.playlist.size())
+				elif id in ["TrackPrev","TrackNext"]: game.track=posmod(game.track+(-1 if id=="TrackPrev" else 1),game.playlist.size())
 				game.music_on=fields.BackgroundMusic.button_pressed if id=="BackgroundMusic" else true
 				game.music.stop()
 				game._play_music()
@@ -178,7 +181,7 @@ func act(id:String):
 				elif game.active and game.previous_weather in [2,3]: game.rain.play()
 			"MusicVolumeMinus","MusicVolumePlus":
 				game.music_volume=clampi(game.music_volume+step*5,0,100)
-				game.music.volume_db=-10.0+game._gain(game.music_volume)
+				game.music.volume_db=game._gain(game.music_volume)
 			"FXVolumeMinus","FXVolumePlus":
 				game.effects_volume=clampi(game.effects_volume+step*5,0,100)
 				game.rain.volume_db=-23.0+game._gain(game.effects_volume)

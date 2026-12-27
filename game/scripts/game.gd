@@ -72,7 +72,7 @@ var track := 0
 var playlist := AMBIENT
 var sound_on := true
 var music_on := true
-var music_volume := 65
+var music_volume := 85
 var effects_volume := 80
 var last_flash := -1
 var previous_weather := 0
@@ -137,7 +137,8 @@ func _ready() -> void:
 	sound_on = config.get_value("audio", "effects", true)
 	playlist = CLASSIC if config.get_value("audio","classic",false) else AMBIENT
 	music_on = config.get_value("audio", "music", true)
-	music_volume = config.get_value("audio", "music_volume", 65)
+	music_volume = clampi(int(config.get_value("audio", "music_volume", 85)),0,100)
+	track = posmod(int(config.get_value("audio","track",0)),playlist.size())
 	effects_volume = config.get_value("audio", "effects_volume", 80)
 	add_child(sound)
 	add_child(rain)
@@ -146,8 +147,8 @@ func _ready() -> void:
 	rain.finished.connect(func():
 		if audio_available and active and sound_on and previous_weather in [2, 3]:
 			rain.play())
-	music.volume_db = -10.0 + _gain(music_volume)
-	music.finished.connect(_play_music)
+	music.volume_db = _gain(music_volume)
+	music.finished.connect(_next_music)
 	map.engine = engine
 	map.art = art
 	add_child(map)
@@ -177,10 +178,11 @@ func _begin_background_loading() -> void:
 	var rain_path := "res://assets/sounds/RainAmbience.wav"
 	if ResourceLoader.load_threaded_request(rain_path, "AudioStream") == OK:
 		startup_audio[rain_path] = rain
-	if music_on:
+	if music_on and not music.playing:
 		var music_path: String = "res://assets/music/default/" + playlist[track]
 		if ResourceLoader.load_threaded_request(music_path, "AudioStream") == OK:
 			startup_audio[music_path] = music
+		else: _play_music()
 
 
 func _finish_background_audio() -> void:
@@ -194,12 +196,13 @@ func _finish_background_audio() -> void:
 			var stream := ResourceLoader.load_threaded_get(key) as AudioStream
 			if player == music and music_on and not music.playing and key.ends_with(playlist[track]):
 				music.stream = stream
-				track = (track + 1) % playlist.size()
 				music.play()
 			elif player == rain:
 				rain.stream = stream
 				if active and sound_on and previous_weather in [2, 3]:
 					rain.play()
+		elif player == music and music_on and not music.playing and key.ends_with(playlist[track]):
+			_play_music()
 
 
 func _full_root(parent: Node) -> Control:
@@ -238,7 +241,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 38 Hotfix 3   ·   3D Alpha 6",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 38 Hotfix 3   ·   3D Alpha 7",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -445,6 +448,8 @@ func _map_mode(index:int):
 	overlay_index=index
 	_turn(0)
 	_refresh_hud(true)
+	if index==9:
+		_offer_survey(8,true)
 
 func _analysis_layer(index:int):
 	analysis_layer=index
@@ -788,6 +793,7 @@ func _save_preferences() -> void:
 	config.set_value("video","fps",show_fps)
 	config.set_value("video","shadow_quality",shadow_quality)
 	config.set_value("audio","classic",playlist==CLASSIC)
+	config.set_value("audio","track",track)
 	config.set_value("audio", "effects", sound_on)
 	config.set_value("audio", "music", music_on)
 	config.set_value("audio", "music_volume", music_volume)
@@ -810,6 +816,7 @@ func _open_controls() -> void:
 		"Screen edge  ·  Scroll; Ctrl while dragging  ·  Switch route bend",
 		"Space  ·  Pause or resume the simulation",
 		"F1  ·  Help browser    F10  ·  FPS counter",
+		"F7  ·  Cycle sky (automatic / day / night)",
 		"F8  ·  Cycle shadows (off / medium / high)",
 		"F5 / F9  ·  Quick save or quick load",
 		"Esc  ·  Close panel or open city menu",
@@ -854,7 +861,8 @@ func _build_button_status(button: Button, item: Dictionary) -> void:
 	if not item.unlocked and not str(item.reason).is_empty():
 		button.tooltip_text += "\n" + item.reason
 	if item.id==19: button.tooltip_text+="\nShift + click for Park (Pond)"
-	button.modulate.a = 1.0 if item.unlocked else 0.65
+	button.disabled = not item.unlocked
+	button.modulate = Color.WHITE if item.unlocked else Color(0.45,0.48,0.49,0.72)
 
 
 func _highlight():
@@ -888,12 +896,19 @@ func _open_build_group(category: String) -> void:
 
 func _pick_build_tool(id: int) -> void:
 	if id==19 and Input.is_key_pressed(KEY_SHIFT): id=50
+	if catalogue.has(id) and not catalogue[id].unlocked:
+		_notice(str(catalogue[id].reason))
+		return
 	_set_tool(id)
+	_offer_survey(id,false)
+
+
+func _offer_survey(id:int,from_map:bool=false):
 	var info: Dictionary = engine.survey_info(id)
-	if info.is_empty() or info.done or not info.qualified:
+	if info.is_empty() or info.done or (not info.qualified and not from_map):
 		return
 	var content := _open_modal("%s deposit survey" % SURVEY_GROUPS[id])
-	_wrapped(content, "Survey the map for $%s to highlight deposits while this tool is selected." % _comma(info.cost), 420)
+	_wrapped(content, "Survey the map for $%s to discover %s deposits. Results remain available in this city." % [_comma(info.cost),SURVEY_GROUPS[id].to_lower()], 420)
 	if not info.funded:
 		_wrapped(content, "The city needs more cash to purchase this survey.", 420)
 	var survey := UI.button("Yes — buy survey", func():
@@ -901,6 +916,7 @@ func _pick_build_tool(id: int) -> void:
 		_close_modal()
 		map.overlay_hash=-1
 		map.mark_dirty()
+		_refresh_hud(true)
 		_notice("Survey complete · Deposits highlighted" if error.is_empty() else error))
 	survey.disabled = not info.funded
 	content.add_child(survey)
@@ -921,6 +937,8 @@ func _set_tool(id: int) -> void:
 	map.zone_type = district_type if id==DISTRICT_ZONE else (9 if id==MAYOR_ZONE else 0)
 	map.can_place=true
 	map.footprint = int(catalogue[id].size) if catalogue.has(id) else 1
+	map.hover=INVALID_TILE
+	map.coverage_key=0
 	if id == 60 or id == 61:
 		map.layer = 2 if id == 60 else 3
 		map.mark_dirty()
@@ -992,6 +1010,13 @@ func _process(delta: float) -> void:
 				map.can_place = current_tool <= 0 or engine.build_check(current_tool, candidate).is_empty()
 	else:
 		map.hover = INVALID_TILE
+
+	# Coverage mirrors the native group and path rules, not a guessed radius.
+	if current_tool>0 and map.hover!=INVALID_TILE and not is_instance_valid(modal):
+		map.show_coverage(current_tool,map.hover,false)
+	elif current_tool==QUERY and page==4 and _valid_tile(selected) and not is_instance_valid(modal):
+		map.show_coverage(0,selected,true)
+	else: map.show_coverage(0,INVALID_TILE,false)
 
 	animation_accumulator += delta
 	if not dialog_open and not is_instance_valid(modal):
@@ -1147,6 +1172,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if map.fly: map.toggle_fly()
 				_open_help()
 			KEY_SPACE: _set_speed(last_speed if speed == 0 else 0)
+			KEY_F7:
+				engine.set_policy("sky",(int(engine.snapshot().sky_mode)+1)%3)
+				_notice("Sky: "+["Automatic cycle","Permanent day","Permanent night"][int(engine.snapshot().sky_mode)])
 			KEY_F8:
 				shadow_quality=(shadow_quality+1)%3
 				_apply_shadow_quality()
@@ -1588,25 +1616,66 @@ func _open_workforce() -> void:
 func _open_advisors()->void:
 	civic.advisors()
 
-func _advisor_detail(report:Dictionary)->void:
-	var content:=_open_modal(report.office+" · "+report.name,540)
-	_wrapped(content,report.headline+"
+func _advisor_detail(department:int)->void:
+	var reports:Array=engine.cabinet()
+	if department<0 or department>=reports.size():return
+	var report:Dictionary=reports[department]
+	civic.frame(report.office+" — "+report.name,800,660)
+	civic.portrait(report.portrait,12,53,108)
+	civic.label(report.headline,132,53,650,40,21,UI.ACCENT,true)
+	civic.label(["Briefing ready","Review needed","URGENT"][report.severity],132,98,650,28,18,Color("#8acbd8"))
+	var scroll:=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	_place(civic.panel,scroll,Rect2(12,169,776,432))
+	var list:=UI.column(scroll,8)
+	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for value:String in [report.opening,report.recommendation]:
+		_wrapped(list,value,744)
+	list.add_child(UI.label("Department report",19,UI.ACCENT))
+	_wrapped(list,report.summary,744)
+	_wrapped(list,report.guidance,744)
+	if engine.snapshot().plan_state==2:
+		list.add_child(UI.button("Review active plan — "+engine.snapshot().plan_focus,civic.hall.bind(2)))
+	else:
+		list.add_child(UI.button("Draft plan — "+report.focus_name,func():engine.set_policy("advisor_focus",report.focus);civic.hall(2)))
+		_wrapped(list,"Replaces an unapproved draft. Review costs in Plan. Auto-approval follows your Mayor settings.",744)
+	_add_advice_items(list,report.issues,744)
+	var tools:Array=[]
+	for item:Dictionary in engine.catalogue():
+		if item.department!=department:continue
+		var line:="%s — $%s, built %d. %s"%[item.name,_comma(item.cost),item.count,"Unlocked. Check site access." if item.unlocked else item.reason]
+		if not item.receives.is_empty():line+=" Receives "+", ".join(item.receives)+"."
+		if not item.supplies.is_empty():line+=" Supplies "+", ".join(item.supplies)+"."
+		tools.append(line)
+	if department==3:tools.append_array(["Query — inspect stocks and service access.","Bulldoze — remove structures manually.","Water — reshape the shoreline manually.","Evacuate — clear inventory before removal."])
+	tools.sort()
+	list.add_child(UI.label("Department tools (%d)"%tools.size(),19,UI.ACCENT))
+	for line:String in tools:_wrapped(list,line,744)
+	civic.button("Back to advisors",240,611,320,36,_open_advisors)
 
-"+report.guidance,520)
-	content.add_child(UI.button("Back to advisors",_open_advisors))
+
+func _add_advice_items(list:Control,items:Array,width:int):
+	for item:Dictionary in items:
+		list.add_child(UI.label(["","Review — ","URGENT — "][item.severity]+item.title,17,UI.ACCENT))
+		_wrapped(list,item.text,width)
+		var count:=0
+		for tile:Vector2i in item.locations:
+			if count>=4:break
+			var hit:Dictionary=engine.inspect_tile(tile)
+			if hit.is_empty():continue
+			list.add_child(UI.button("Go to %s (%d, %d)"%[hit.name,tile.x,tile.y],_focus_advice.bind(tile)))
+			count+=1
+
 
 func _all_advice()->void:
-	var content:=_open_modal("All advice",540)
+	civic.frame("All advice",800,660)
 	var scroll:=ScrollContainer.new()
-	scroll.custom_minimum_size=Vector2(540,335)
-	content.add_child(scroll)
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	_place(civic.panel,scroll,Rect2(12,53,776,546))
 	var list:=UI.column(scroll,9)
-	for item:Dictionary in engine.advice():
-		list.add_child(UI.label(item.title,17,UI.ACCENT))
-		_wrapped(list,item.text,510)
-		for tile:Vector2i in item.locations:
-			list.add_child(UI.button("View at %d, %d"%[tile.x,tile.y],_focus_advice.bind(tile)))
-	content.add_child(UI.button("Back to advisors",_open_advisors))
+	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	_add_advice_items(list,engine.advice(),744)
+	civic.button("Back to advisors",240,611,320,36,_open_advisors)
 
 func _focus_advice(tile: Vector2i) -> void:
 	_close_modal()
@@ -1660,13 +1729,24 @@ func _gain(level: int) -> float:
 	return -80.0 if level == 0 else linear_to_db(level / 100.0)
 
 
+func _next_music() -> void:
+	track = (track+1)%playlist.size()
+	_play_music()
+	_save_preferences()
+	if is_instance_valid(modal) and modal.get_child_count()>0:
+		var screen=modal.get_child(0)
+		if screen.has_method("settings") and screen.page=="options": screen.settings()
+
+
 func _play_music() -> void:
 	if not audio_available or not music_on:
 		return
+	music.stop()
 	music.stream = art_stream("music/default/" + playlist[track])
-	track = (track + 1) % playlist.size()
-	if music_on and music.stream:
+	if music.stream:
 		music.play()
+	else:
+		push_warning("Could not load selected soundtrack: "+playlist[track])
 
 
 func _exit_tree() -> void:

@@ -35,9 +35,13 @@ var distance:=19.0
 var fly:=false
 var chunks:={}
 var actors:=[]
+var street_lights:Array[OmniLight3D]=[]
 var animated_buildings:Dictionary={}
 var effects:Array[MeshInstance3D]=[]
 var marker:=MeshInstance3D.new()
+var coverage_marker:=MultiMeshInstance3D.new()
+var coverage_key:=0
+var coverage_updated:=0
 var route_marker:=MultiMeshInstance3D.new()
 var overlays:=Node3D.new()
 var overlay_hash:=-1
@@ -82,6 +86,12 @@ func _ready():
 	marker.material_override=_marker_material(Color.WHITE)
 	marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	marker.hide()
+	add_child(coverage_marker)
+	coverage_marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var coverage_mat:=_marker_material(Color.WHITE)
+	coverage_mat.vertex_color_use_as_albedo=true
+	coverage_marker.material_override=coverage_mat
+	coverage_marker.hide()
 	add_child(route_marker)
 	route_marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var route_mat:=_marker_material(Color.WHITE)
@@ -89,6 +99,36 @@ func _ready():
 	route_marker.material_override=route_mat
 	route_marker.hide()
 	_sync()
+
+func show_coverage(id:int,tile:Vector2i,existing:bool):
+	if tile==INVALID_TILE or fly:
+		coverage_marker.hide()
+		coverage_key=0
+		return
+	var fingerprint:=hash([id,tile,existing])
+	var now:=Time.get_ticks_msec()
+	if fingerprint==coverage_key and now-coverage_updated<600:return
+	coverage_key=fingerprint
+	coverage_updated=now
+	var cells:PackedInt32Array=engine.coverage(id,tile,existing)
+	if cells.is_empty():
+		coverage_marker.hide()
+		return
+	var mm:=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.use_colors=true
+	var plane:=PlaneMesh.new()
+	plane.size=Vector2.ONE*0.98
+	mm.mesh=plane
+	mm.instance_count=cells.size()/3
+	var colors:=[Color(0.21,0.92,0.30,0.23) if existing else Color(0.22,0.44,0.95,0.21),Color(0.41,0.84,0.95,0.16),Color(0.25,0.78,0.96,0.28),Color(1,0.79,0.25,0.30),Color(0.25,0.78,0.96,0.55)]
+	for i in mm.instance_count:
+		var pos:=Vector3(cells[i*3],0.055+0.001*cells[i*3+2],cells[i*3+1])
+		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY,pos))
+		mm.set_instance_color(i,colors[cells[i*3+2]])
+	coverage_marker.multimesh=mm
+	coverage_marker.show()
+
 
 func show_route(tiles:Array[Vector2i],valid:PackedByteArray):
 	var mm:=MultiMesh.new()
@@ -283,7 +323,9 @@ func refresh_chunk(key:Vector2i):
 		if flags&4 and layer==2: batch(groups,60,15,pos+Vector3.UP*0.065,1.0)
 		if id in [0,21,35,42]: continue
 		if id in [7,9,11,46,47,48]:
-			batch(groups,id,mask,pos,1.0)
+			batch(groups,id,mask,pos,1.0,bool(flags&128))
+			if id in [7,11,46,47] and flags&128:
+				batch(groups,409,0,pos,1.0,true)
 			continue
 		if hide_buildings and id not in [1,34]: continue
 		if id in [43,44,45]:
@@ -292,7 +334,7 @@ func refresh_chunk(key:Vector2i):
 			continue
 		pos+=Vector3(1,0,1)*(span-1)*0.5
 		if id not in [24,49,78]:
-			batch(groups,id,mask if id in [17,75,79] else (style%3 if id in [14,5] else 0),pos,span,bool(flags&1))
+			batch(groups,id,mask if id in [16,17,75,79] else (style%3 if id in [14,5] else 0),pos,span,bool(flags&1))
 		if flags&16: batch(groups,34,0,pos+Vector3.UP*span*0.32,span*0.8)
 		if flags&32:
 			for j in 7: batch(groups,301,0,pos+Vector3((j-3)*0.14,0.04,span*0.49),1.0)
@@ -319,8 +361,13 @@ func refresh_chunk(key:Vector2i):
 
 const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Bluecar":300,"HorseTraffic":305}
 
-func _traffic(region:Rect2i):
+func _traffic(region:Rect2i,wide_region:Rect2i):
 	var records:PackedInt32Array=engine.render_tiles(region,hide_buildings,layer)
+	if wide_region != region:
+		var boats:PackedInt32Array=engine.boat_tiles(wide_region)
+		for i in range(0,boats.size(),8):
+			if not region.has_point(Vector2i(boats[i],boats[i+1])):
+				records.append_array(boats.slice(i,i+8))
 	var count:=0
 	var fx:=0
 	var occupied:Array[Vector3]=[]
@@ -380,6 +427,7 @@ func _traffic(region:Rect2i):
 		var actor:MeshInstance3D=actors[count]
 		var gait:=int(visual_time/100.0)%8 if id in [301,304,305,306,307,308] and not row[7] else 0
 		actor.mesh=models.get_mesh(id,gait)
+		actor.scale=Vector3.ONE*(1.20 if row[5] else 1.0)
 		actor.position=pos
 		actor.rotation.y=row[3]
 		actor.show()
@@ -414,10 +462,13 @@ func update_view():
 	if not visible or map_size<=0:return
 	if is_instance_valid(property_overlay):property_overlay.visible=property_view
 	var t:=Time.get_ticks_msec()
-	sun.light_energy=lerpf(0.66 if weather<2 else 0.43,0.13,darkness)
-	env.ambient_light_energy=lerpf(0.69,0.43,darkness)
-	env.ambient_light_color=Color("#f4f7ff").lerp(Color("#9ab9f0"),darkness)
-	env.background_color=Color("#a4d2eb").lerp(Color("#152139"),darkness)
+	var dusk_amount:=sin(PI*darkness)
+	sun.light_energy=lerpf(0.77 if weather<2 else 0.49,0.055,darkness)
+	sun.light_color=Color("#fff8e8").lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),darkness)
+	env.ambient_light_energy=lerpf(0.56,0.21,darkness)
+	env.ambient_light_color=Color("#eef4f6").lerp(Color("#96afd8"),darkness)
+	env.background_color=Color("#9dbbd0").lerp(Color("#202d48"),darkness)
+	sun.rotation_degrees=Vector3(-52+24*dusk_amount,-34,0)
 	env.fog_light_color=env.background_color
 	models.mat.set_shader_parameter("dusk",darkness)
 	models.mat.set_shader_parameter("snow",snow)
@@ -452,7 +503,8 @@ func update_view():
 		last_region=region
 	if t-last_actor>=65:
 		var actor_radius:=mini(radius,32)
-		_traffic(Rect2i(center-Vector2i.ONE*actor_radius,Vector2i.ONE*(actor_radius*2+1)))
+		_traffic(Rect2i(center-Vector2i.ONE*actor_radius,Vector2i.ONE*(actor_radius*2+1)),region)
+		_update_street_lights(region)
 		last_actor=t
 	var fingerprint:=hash([show_districts,districts,mayor_zone_start,mayor_zone_end,survey_group,region if survey_group else 0])
 	if fingerprint!=overlay_hash:
@@ -467,7 +519,8 @@ func update_view():
 			var deposits:PackedInt32Array=engine.deposit_tiles(region,survey_group)
 			for i in range(0,deposits.size(),3):
 				var tile:=Vector2i(deposits[i],deposits[i+1])
-				_overlay(tile,tile,Color(0.96,0.67,0.11,0.44))
+				var ink:=Color(0.48,0.80,0.90,0.44) if survey_group==98 else (Color(1.0,0.61,0.19,0.48) if deposits[i+2] else Color(0.94,0.83,0.31,0.39))
+				_overlay(tile,tile,ink)
 	marker.visible=not route_marker.visible and not fly and hover.x>=1 and hover.y>=1 and hover.x<map_size-1 and hover.y<map_size-1
 	if marker.visible:
 		var a:=hover if zone_start==INVALID_TILE else hover.min(zone_start)
@@ -475,6 +528,31 @@ func update_view():
 		marker.position=Vector3((a.x+b.x)*0.5,0.075,(a.y+b.y)*0.5)
 		marker.scale=Vector3(b.x-a.x+0.975,0.017,b.y-a.y+0.975)
 		marker.material_override.albedo_color=Color(DISTRICT_COLORS[zone_type],0.32) if zone_type>0 and can_place else (Color(0.19,0.88,0.13,0.42) if can_place else Color(1,0.24,0.14,0.48))
+
+# Keep real point lights bounded to the nearest existing powered street lamps.
+func _update_street_lights(region:Rect2i):
+	var points:Array[Vector3]=[]
+	if darkness>0.25:
+		for chunk in chunks.values():
+			var cells:PackedInt32Array=chunk.data
+			for i in range(0,cells.size(),7):
+				if cells[i+3] not in [7,11,46,47] or not (cells[i+5]&128):continue
+				var tile:=Vector2i(cells[i],cells[i+1])
+				if region.has_point(tile):points.append(Vector3(tile.x+0.22,0.53,tile.y+0.38))
+		points.sort_custom(func(a,b):return a.distance_squared_to(focus)<b.distance_squared_to(focus))
+	for i in mini(points.size(),12):
+		if i==street_lights.size():
+			var lamp:=OmniLight3D.new()
+			lamp.light_color=Color("#ffc47d")
+			lamp.omni_range=2.3
+			lamp.omni_attenuation=1.7
+			lamp.shadow_enabled=false
+			add_child(lamp)
+			street_lights.append(lamp)
+		street_lights[i].position=points[i]
+		street_lights[i].light_energy=smoothstep(0.25,1.0,darkness)*0.7
+		street_lights[i].show()
+	for i in range(mini(points.size(),12),street_lights.size()):street_lights[i].hide()
 
 var property_view:=false
 var property_overlay:MeshInstance3D

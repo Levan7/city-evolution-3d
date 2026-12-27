@@ -146,7 +146,8 @@ func hall(tab:=0):
 		4:
 			label("Spiritual wellbeing: %d%% homes | %d churches open. Sunlight for solar: %d%%."%[s.spiritual,s.churches,s.solar],12,205,776,45,18,Color.WHITE,true)
 			pair("Seasons: quick (2 min each)" if s.quick_seasons else "Seasons: city calendar","Weather: "+("Holiday snow" if s.holiday else ("Snow" if s.weather_mode==5 else ("Clear" if s.weather_mode==1 else "Automatic"))),274,change.bind("quick_seasons",int(not s.quick_seasons),refresh),func():if not s.holiday:change("weather",5 if s.weather_mode==0 else (1 if s.weather_mode==5 else 0),refresh))
-			button("People visible - hide" if s.pedestrians else "People hidden - show",240,343,320,36,change.bind("pedestrians",int(not s.pedestrians),refresh))
+			button("Sky: "+["Cycle","Permanent day","Permanent night"][s.sky_mode],46,343,260,36,change.bind("sky",(int(s.sky_mode)+1)%3,refresh))
+			button("People visible - hide" if s.pedestrians else "People hidden - show",434,343,320,36,change.bind("pedestrians",int(not s.pedestrians),refresh))
 			label("%s. Visitor demand %d. Grid trade %d¢ per unit."%[["No regional alert","Heat wave","River flooding","Grid outage"][clampi(s.regional_event,0,3)],s.visitor_demand,s.grid_trade],12,414,776,44,17,Color.WHITE,true)
 			label(s.goal_status,12,478,776,45,17,Color.WHITE,true)
 			button("Property and redevelopment",240,550,320,36,game._open_property)
@@ -273,20 +274,30 @@ func property():
 	label("Drag on the map to designate a zone. Esc cancels. Historic districts preserve building levels. Gentrification can speed up redevelopment.",16,385,628,60,16,FAINT,true)
 	button("Back to City Outlook",170,451,320,36,hall.bind(4))
 
+func portrait(id:int,x:int,y:int,span:int):
+	var picture:=TextureRect.new()
+	picture.texture=game.art.texture("images/advisors/%d.png"%id)
+	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	game._place(panel,picture,Rect2(x,y,span,span))
+
 func advisors():
 	frame("CITY ADVISORS",800,574)
-	label("Cabinet briefings and current city recommendations",12,44,776,38,18,GOLD)
+	label("Founding administration   |   First review at the next election" if data.elections==0 else "Election %d   |   %d%% approval   |   %s"%[data.elections,data.last_vote,"All advisors retained" if data.last_vote>=60 else "Appointments reviewed"],12,44,776,38,18,GOLD)
 	var reports:Array=game.engine.cabinet()
 	for i in reports.size():
 		var r:Dictionary=reports[i]
-		var x:=12+(i%3)*260
-		var y:=92+floori(i/3.0)*132
-		button("Briefing · "+r.office,x,y,248,36,game._advisor_detail.bind(r))
-		label(r.name,x,y+38,248,26,16)
-		label(r.headline,x,y+66,248,61,14,BLUE,true)
-	button("All advice",36,518,230,36,game._all_advice)
-	button("City plan",285,518,230,36,hall.bind(2))
-	button("Back to my city",534,518,230,36,game._close_modal)
+		var x:=16+(i%3)*260
+		var y:=89+floori(i/3.0)*132
+		portrait(r.portrait,x,y+15,88)
+		button(r.office,x+102,y,144,36,game._advisor_detail.bind(i))
+		label(r.name,x+102,y+39,144,25,16)
+		label(["Briefing ready","Review needed","URGENT"][r.severity],x+102,y+64,144,34,15,BLUE)
+	label("Select a department for its report, map locations and five-year proposal.",12,478,776,30,16,FAINT)
+	button("All advice",69,518,144,36,game._all_advice)
+	button("City plan",328,518,144,36,hall.bind(2))
+	button("Back",587,518,144,36,hall.bind(0))
 
 func map_overlays():
 	frame("Map overlays",660,480,true)

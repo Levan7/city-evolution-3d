@@ -153,3 +153,22 @@ setting up ecology ... done
 [startup] City view ready in 1470 ms
 SIZE 400 placed 54
 PASS scenarios and map sizes
+
+Alpha 7 — 2026-12-27
+Godot 4.8 stable, Linux headless, freshly rebuilt native bridge, isolated profiles.
+PASS click_check (title and navigation at three window sizes, save/load)
+PASS parity_test (property, newspaper, goals, market, traffic and holiday)
+PASS civic_test (policy and civic screens, road preview and cancellation)
+PASS integration (construction, camera, save/load, catalogue geometry)
+PASS hud_test
+PASS scenarios_test (all scenarios and map sizes)
+PASS alpha6_test (sidebar, trackpad, district roundtrip, route return, coasts)
+PASS alpha7_test (all nine advisor briefings and actions, original portraits,
+     native service coverage, locked catalogue entries, coal survey purchase,
+     gold/oil survey metadata, map-size and music preferences, differentiated
+     meshes, day/night light settings, native fishing records and visible mesh)
+No SCRIPT ERROR or ERROR lines in the eight logs.
+Actual GPU rendering (including new water and lighting shaders), audible
+music and hardware/driver interaction, Windows runtime and native Wayland
+AppImage packaging were not tested here. CI will compile and package both
+operating systems after the patch is pushed.

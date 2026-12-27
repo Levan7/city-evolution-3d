@@ -1,8 +1,17 @@
-# City Evolution 3D • Godot Alpha 6
+# City Evolution 3D • Godot Alpha 7
 
 Separate desktop port based on the most recent available Preview 38 Hotfix 3 working-tree snapshot (the validation work based on commit 1e39151). The native simulation was refreshed from that snapshot, with only the display adapter change in resources.hpp. This retains the original economic rules, build restrictions, technology thresholds, map sizes and saves. The remote repository could not be independently refreshed, so code newer than this snapshot is not verified.
 
 [Support City Evolution on Ko-fi](https://ko-fi.com/levan4kgaming)
+
+## Alpha 7 — advisors, construction, atmosphere and settings
+
+- Original advisor portraits and native department briefings, including current issues, map locations, recommendations and plan actions.
+- Locked tools are disabled and dimmed with reasons. Native service and transit coverage is displayed during placement and inspection. The coal minimap opens the native survey confirmation; oil and gold retain their separate survey requirements.
+- Dedicated urban mine, landfill (three fill stages) and bus terminal meshes. Fishing stations have a visible moored skiff while inactive and moving boats during operations; coastal boat routes are visible beyond the city-centre traffic radius.
+- Animated world-space waves, shoreline swash, dusk and night lighting, powered window emission and a bounded set of local street lights. F7 cycles the sky setting. These rendering changes require a real-GPU visual check.
+- Music uses the selected volume without the previous extra attenuation, remembers the selected soundtrack and current track, and advances through the playlist. Map size selection persists between visits and restarts.
+- Alpha 7 adds a regression suite to the existing Windows and Linux CI jobs. The eight Linux headless suites passed locally; real graphics, audible playback, and target operating-system packaging still require verification.
 
 ## Alpha 6 — sidebar and world interaction parity
 
@@ -70,6 +79,7 @@ The workflow in `.github/workflows/desktop.yml` builds on pushes to main, pull r
 | Route preview | Drag left; Ctrl switches bend, release commits, Escape cancels |
 | Hide tall buildings | H |
 | Pause, quick save, quick load | Space, F5, F9 |
+| Day/night sky mode | F7 |
 | Shadow quality | F8 |
 | In-game FPS counter | F10 |
 
@@ -105,9 +115,10 @@ godot --headless --path game -s integration.gd
 godot --headless --path game -s scenarios_test.gd
 godot --headless --path game -s civic_test.gd
 godot --headless --path game -s alpha6_test.gd
+godot --headless --path game -s alpha7_test.gd
 ```
 
-All five Linux headless suites passed, including seven scenarios and all six map sizes (50–400), HUD checks at three screen resolutions, construction, camera movement, save/reload, market control, property, City Times, goals, early-era traffic and changing animated meshes, and the holiday clock. See TEST-RESULTS.txt. A graphical desktop was unavailable for interactive testing, shader verification, audio playback and frame-rate checks.
+All eight Linux headless suites passed, including seven scenarios and all six map sizes (50–400), HUD checks at three screen resolutions, construction, camera movement, save/reload, market control, property, City Times, goals, early-era traffic and changing animated meshes, and the holiday clock. See TEST-RESULTS.txt. A graphical desktop was unavailable for interactive testing, shader verification, audio playback and frame-rate checks.
 
 ## Credits and licensing
 
@@ -127,8 +138,8 @@ Download the Linux AppImage artifact from a successful Actions run, extract the
 artifact ZIP, and launch the AppImage:
 
 ```sh
-chmod +x CityEvolution-38.3-Godot3D-Alpha6-Linux-x86_64.AppImage
-./CityEvolution-38.3-Godot3D-Alpha6-Linux-x86_64.AppImage
+chmod +x CityEvolution-38.3-Godot3D-Alpha7-Linux-x86_64.AppImage
+./CityEvolution-38.3-Godot3D-Alpha7-Linux-x86_64.AppImage
 ```
 
 If FUSE mounting is unavailable, add `--appimage-extract-and-run`. The workflow
@@ -139,7 +150,7 @@ The launcher selects native Wayland when the session provides a Wayland socket.
 If a compositor or driver is incompatible, force the X11 backend:
 
 ```sh
-CE_DISPLAY_DRIVER=x11 ./CityEvolution-38.3-Godot3D-Alpha6-Linux-x86_64.AppImage
+CE_DISPLAY_DRIVER=x11 ./CityEvolution-38.3-Godot3D-Alpha7-Linux-x86_64.AppImage
 ```
 
 You can also explicitly set `CE_DISPLAY_DRIVER=wayland`. Headless and explicit
