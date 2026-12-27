@@ -805,8 +805,8 @@ func _open_controls() -> void:
 		"F  ·  Free flight    Q / E  ·  Down / up    Shift  ·  Faster",
 		"O  ·  Change projection    Home  ·  Recenter",
 		"V  ·  Compare original sprites and 3D",
-		"Mouse wheel or Z + left click  ·  Zoom in",
-		"Shift + Z + left click  ·  Zoom out",
+		"Mouse wheel or two-finger vertical scroll  ·  Zoom in / out",
+		"Touchpad pinch  ·  Zoom in / out",
 		"Screen edge  ·  Scroll; Ctrl while dragging  ·  Switch route bend",
 		"Space  ·  Pause or resume the simulation",
 		"F1  ·  Help browser    F10  ·  FPS counter",
@@ -1059,6 +1059,33 @@ func _apply_sky() -> void:
 		_effect("Thunder.wav", -13.0)
 
 
+# Treat traditional wheel notches and high-resolution trackpad scrolling alike.
+func _zoom_input(event: InputEvent) -> bool:
+	var factor:=1.0
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index not in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			return false
+		var steps:float=event.factor
+		if not is_finite(steps) or steps<=0.0:
+			steps=1.0
+		var direction:=1.0 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1.0
+		factor=pow(1.18 if map.fly else 1.15,direction*minf(steps,4.0))
+	elif event is InputEventPanGesture:
+		# Some desktop backends emit native two-finger gestures instead of wheel events.
+		# Match vertical scroll direction; leave horizontal scrolling alone.
+		if not event.delta.is_finite() or is_zero_approx(event.delta.y) or absf(event.delta.x)>absf(event.delta.y):
+			return false
+		factor=pow(1.18 if map.fly else 1.15,clampf(-event.delta.y,-4.0,4.0))
+	elif event is InputEventMagnifyGesture:
+		if not is_finite(event.factor) or event.factor<=0.0:
+			return false
+		factor=clampf(event.factor,0.25,4.0)
+	else:
+		return false
+	map.zoom_by(factor,not map.fly)
+	return true
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if loading_city or dialog_open:
 		return
@@ -1067,12 +1094,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			_close_modal()
 			get_viewport().set_input_as_handled()
 		return
+	if not is_instance_valid(modal) and _zoom_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if map.fly and event is InputEventMouseMotion:
 		map.orbit(event.relative)
 		return
 	if map.fly and event is InputEventMouseButton:
-		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			map.zoom_by(1.18 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 0.82,false)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if map.fly and event.keycode in [KEY_F,KEY_ESCAPE]:
@@ -1144,16 +1172,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
-			MOUSE_BUTTON_WHEEL_UP: map.zoom_by(1.15, true)
-			MOUSE_BUTTON_WHEEL_DOWN: map.zoom_by(1.0 / 1.15, true)
 			MOUSE_BUTTON_MIDDLE:
 				orbit_held = not event.shift_pressed
 				pan_held = event.shift_pressed
 			MOUSE_BUTTON_LEFT:
-				if Input.is_physical_key_pressed(KEY_Z):
-					map.zoom_by(1.0/1.18 if event.shift_pressed else 1.18,true)
-					get_viewport().set_input_as_handled()
-					return
 				drag_tile = map.tile_under_pointer()
 				if current_tool in [1,7,9,11,60,61,BULLDOZE,FLOOD] and _valid_tile(drag_tile):
 					build_drag=true
@@ -1177,8 +1199,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			map.pan(event.relative)
 		elif build_drag:
 			_update_route(map.tile_under_pointer())
-	if event is InputEventMagnifyGesture:
-		map.zoom_by(event.factor, true)
 
 
 func _input(event: InputEvent) -> void:

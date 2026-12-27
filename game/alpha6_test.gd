@@ -2,12 +2,76 @@ extends SceneTree
 func _initialize():
 	run.call_deferred()
 
+func test_camera_zoom(g):
+	# Send native-style input through the viewport, not directly to the camera.
+	var point:=Vector2(root.size)*0.5
+	var motion:=InputEventMouseMotion.new()
+	motion.position=point
+	root.push_input(motion,true)
+	await process_frame
+	var initial:float=g.map.distance
+	var treasury:int=g.stats.money
+	var wheel:=InputEventMouseButton.new()
+	wheel.position=point
+	wheel.pressed=true
+	wheel.button_index=MOUSE_BUTTON_WHEEL_UP
+	wheel.factor=1.0
+	root.push_input(wheel,true)
+	assert(is_equal_approx(g.map.distance,initial/1.15),"Mouse wheel zoom in")
+	wheel.button_index=MOUSE_BUTTON_WHEEL_DOWN
+	root.push_input(wheel,true)
+	assert(is_equal_approx(g.map.distance,initial),"Mouse wheel zoom out")
+	wheel.button_index=MOUSE_BUTTON_WHEEL_UP
+	wheel.factor=0.25
+	root.push_input(wheel,true)
+	assert(is_equal_approx(g.map.distance,initial/pow(1.15,0.25)),"High-resolution trackpad wheel")
+	wheel.button_index=MOUSE_BUTTON_WHEEL_DOWN
+	root.push_input(wheel,true)
+	assert(is_equal_approx(g.map.distance,initial))
+	var pan:=InputEventPanGesture.new()
+	pan.position=point
+	pan.delta=Vector2(0,-1)
+	root.push_input(pan,true)
+	assert(is_equal_approx(g.map.distance,initial/1.15),"Two-finger scroll zoom in")
+	pan.delta=Vector2(0,1)
+	root.push_input(pan,true)
+	assert(is_equal_approx(g.map.distance,initial),"Two-finger scroll zoom out")
+	pan.delta=Vector2(3,0.1)
+	root.push_input(pan,true)
+	assert(is_equal_approx(g.map.distance,initial),"Horizontal scroll is not zoom")
+	var pinch:=InputEventMagnifyGesture.new()
+	pinch.position=point
+	pinch.factor=1.2
+	root.push_input(pinch,true)
+	assert(is_equal_approx(g.map.distance,initial/1.2),"Pinch zoom")
+	pinch.factor=1.0/1.2
+	root.push_input(pinch,true)
+	assert(is_equal_approx(g.map.distance,initial))
+	g._open_controls()
+	await process_frame
+	pan.delta=Vector2(0,-1)
+	root.push_input(pan,true)
+	assert(is_equal_approx(g.map.distance,initial),"Scrolling while a dialog is open must not zoom the map")
+	g._close_modal()
+	await process_frame
+	# Flight uses the same events without attempting to construct anything.
+	g.map.toggle_fly()
+	var before:Vector3=g.map.camera.position
+	root.push_input(pan,true)
+	assert(g.map.camera.position.distance_to(before)>0.01,"Two-finger scroll in flight")
+	pan.delta=Vector2(0,1)
+	root.push_input(pan,true)
+	g.map.toggle_fly()
+	assert(not g.build_drag and g.stats.money==treasury)
+	print("PASS mouse wheel, fractional trackpad wheel, two-finger scroll, pinch, modal guard and flight")
+
 func run():
 	var g=load("res://main.tscn").instantiate()
 	root.add_child(g)
 	await process_frame
 	await g._open_scenario("good_times")
 	g._set_speed(0)
+	await test_camera_zoom(g)
 	for resolution in [Vector2i(1920,1027),Vector2i(960,640)]:
 		root.size=resolution
 		await process_frame

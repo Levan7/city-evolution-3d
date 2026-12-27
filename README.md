@@ -10,6 +10,7 @@ Separate desktop port based on the most recent available Preview 38 Hotfix 3 wor
 - Street actors turn around at route endpoints and recover from road edits instead of disappearing at their destinations; directed lanes permit opposing traffic. Visual overlap and routing at busy intersections still need live stress testing.
 - District drawing has a translucent preview, source-matched boundary colours, a name prompt, saved visibility, and mayor work-area boundaries.
 - Water now has animated shoreline foam, weather-dependent surface ripples and highlights, moving boat wakes, and persistent vessel paths. The water surface/shore mask and tree placement come from the native tile map. Tree crowns are contained more closely to their land parcel. Fishing stations and ports have dedicated waterfront models aligned to the actual shoreline; operating factories and dock workers gain state-driven animation.
+- Mouse wheel and two-finger touchpad scrolling zoom the camera, including high-resolution scroll events and native vertical pan gestures. Pinch zoom remains available; Z + click is no longer needed.
 - F10 toggles an internal FPS counter; F8 cycles shadow quality. These controls are a diagnostic alternative to external FPS overlays, not a verified fix for Bandicam's graphics-driver interaction.
 - One desktop Actions workflow builds Windows and Linux in parallel, with headless tests and package startup checks. Linux detects a live Wayland socket and uses native Wayland; X11 is used when a Wayland socket is absent and can be explicitly selected.
 - Regression tests cover the sidebar data, finance paging, district save/load, street return and road edits, shoreline flags and boat placement. The per-world RNG / save reproducibility issue affects the original shared simulation as well and needs a coordinated 2D + 3D change; this update does not change the economic simulation.
@@ -18,7 +19,7 @@ Separate desktop port based on the most recent available Preview 38 Hotfix 3 wor
 
 - Desktop-style tabbed civic windows, native Budget / public services controls and transport fares, including airports.
 - Road and other linear tool previews before release; Ctrl swaps the L-shaped route direction, Escape cancels.
-- Right drag pans, Z + click zooms in, Shift + Z + click zooms out, and screen edges scroll.
+- Right drag pans and screen edges scroll.
 - Title and UI click effects, animated water, denser weather particles, retuned sunlight and shadow cascades, and operating-state effects for selected buildings.
 - CI executes a civic regression test and retains Linux build logs. The AppImage launcher no longer passes the unsupported --main-pack path override.
 
@@ -57,7 +58,7 @@ The workflow in `.github/workflows/desktop.yml` builds on pushes to main, pull r
 | Orbit and tilt | Middle mouse drag |
 | Pan | WASD, arrows, right drag, Shift + middle drag or screen edge |
 | Rotate | Q / E |
-| Zoom | Mouse wheel |
+| Zoom | Mouse wheel, two-finger vertical scroll or pinch |
 | Toggle orthographic and perspective | O |
 | Original sprite comparison | V |
 | Enter free flight | F |
@@ -66,7 +67,6 @@ The workflow in `.github/workflows/desktop.yml` builds on pushes to main, pull r
 | Reset map view | Home |
 | Build or inspect | Left click with the selected tool |
 | Inspect | Left click with Query tool |
-| Laptop zoom | Z + left click / Shift + Z + left click |
 | Route preview | Drag left; Ctrl switches bend, release commits, Escape cancels |
 | Hide tall buildings | H |
 | Pause, quick save, quick load | Space, F5, F9 |
