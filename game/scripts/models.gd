@@ -17,6 +17,8 @@ var normals := PackedVector3Array()
 var colors := PackedColorArray()
 var indices := PackedInt32Array()
 var mat := ShaderMaterial.new()
+var water_mat := ShaderMaterial.new()
+const WATER_SHADER=preload("res://shaders/living_water.gdshader")
 var painting := Transform3D.IDENTITY
 var palette := {}
 
@@ -26,8 +28,6 @@ func _init():
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 uniform float snow = 0.0;
-uniform float water_weather = 0.0;
-uniform float water_detail = 1.0;
 // These are deliberately RAW sampled palette/detail maps, not GPU albedo
 // textures. Their channels drive snow thresholds and grain in authored
 // sRGB space. Convert the final assembled palette exactly once below.
@@ -42,13 +42,9 @@ uniform float holiday_glow = 0.0;
 varying float up;
 varying vec3 wp;
 varying float powered;
-varying float shore_mask;
-varying vec2 tile_local;
 void vertex(){
 	powered = INSTANCE_CUSTOM.r;
-	shore_mask = floor(INSTANCE_CUSTOM.g * 15.0 + 0.5);
-	tile_local = VERTEX.xz;
-	up = (MODEL_NORMAL_MATRIX * NORMAL).y;
+	up = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	wp = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 }
 vec3 srgb_to_linear(vec3 c){
@@ -79,83 +75,60 @@ void fragment(){
 	float drift = texture(grass_texture,wp.xz*0.37+vec2(0.13,0.71)).g;
 	float speckle = texture(grass_texture,(wp.xz+wp.yy*0.28)*3.4).r;
 	float cover = smoothstep(0.23,0.86,up) * smoothstep(0.08,0.70,snow);
-	float patch = smoothstep(0.28,0.73,drift + snow*0.12);
-	vec3 fresh = vec3(0.82,0.86,0.87) + (grain-0.5)*0.18 + (speckle-0.3)*0.05;
+	float snow_patch = smoothstep(0.28,0.73,drift + snow*0.12);
+	vec3 fresh = vec3(0.89,0.91,0.91) + (grain-0.5)*0.12 + (speckle-0.3)*0.04;
 	if (pigment.a>0.90 && pigment.a<0.96) {
-		tint=mix(tint,fresh,cover*(0.42+0.49*patch));
+		tint=mix(tint,fresh,cover*(0.36+0.58*snow_patch));
 	} else if(pigment.a>0.195 && pigment.a<0.215) {
 		tint=mix(tint,vec3(0.70,0.70,0.63),0.24*grain);
-		tint=mix(tint,fresh,cover*patch*0.48);
+		tint=mix(tint,fresh,cover*snow_patch*0.48);
 	} else if(pigment.a>0.14 && pigment.a<0.19) {
-		// Crown tops hold snow; the shaded undersides retain evergreen colour.
-		float leaf=texture(grass_texture,(wp.xz+wp.yy*0.65)*1.4).r;
-		tint*=0.81+0.46*leaf;
-		float crown=smoothstep(0.03,0.72,up)*smoothstep(0.14,0.68,leaf+snow*0.18);
-		tint=mix(tint,fresh,snow*crown*0.78);
+		// Broad, soft snow caps on upper faces; don't tint every leaf grey.
+		// Use green-channel macro variation, not high-frequency grass streaks
+		// projected up the sides of crowns. Undersides and trunks stay green.
+		float leaf=texture(grass_texture,wp.xz*0.76+vec2(wp.y*0.29,wp.y*0.17)).g;
+		float canopy_patch=smoothstep(0.34,0.56,leaf+snow*0.075);
+		float cap=pigment.a>0.17 ? smoothstep(0.16,0.60,up) : smoothstep(0.30,0.83,up);
+		vec3 leaf_green=pigment.rgb*mix(0.88,1.10,leaf);
+		float crown=smoothstep(0.12,0.95,snow)*cap*(0.25+0.68*canopy_patch);
+		tint=mix(leaf_green,fresh,crown);
 	} else if(pigment.a>0.59 && pigment.a<0.89) {
 		// Roof ridges and shallow slopes collect snow, steep walls keep the texture.
 		float roofpatch=smoothstep(0.12,0.70,drift*0.7+speckle*0.3+snow*0.25);
 		tint=mix(tint,fresh,cover*roofpatch*(pigment.a>0.80?0.93:0.88));
 	} else if(pigment.a>0.25 && pigment.a<0.29) {
-		tint=mix(tint,fresh,cover*patch*0.37);
+		tint=mix(tint,fresh,cover*snow_patch*0.37);
 	} else if(pigment.a>0.4 && pigment.a<0.49) {
 		// Plowed roads keep a mostly clear surface, including in deep winter.
 		tint=mix(tint,fresh,cover*0.12);
 	} else if(pigment.a>0.96 && pigment.a<0.995) {
 		// Holiday bulbs are never painted over by snow.
 	} else if(pigment.a<0.10 || pigment.a>0.21) {
-		tint=mix(tint,fresh,cover*patch*0.22);
+		tint=mix(tint,fresh,cover*snow_patch*0.22);
 	}
 
-	if(pigment.a>0.10 && pigment.a<0.14 && water_detail>0.5) {
-		float clock = TIME * (1.0 + water_weather * 0.55);
-		// World-space waves stay continuous across tile and chunk boundaries.
-		vec2 p = wp.xz;
-		float swell = sin(dot(p,vec2(3.8,2.3))-clock*1.7);
-		float crosswave = sin(dot(p,vec2(-4.6,8.2))+clock*1.2);
-		float chop = sin(dot(p,vec2(15.1,21.0))-clock*3.2);
-		float wave = 0.5*swell+0.28*crosswave+0.15*chop;
-		float gloss = pow(max(0.,0.55+0.45*sin(dot(p,vec2(10.1,6.9))-clock*1.4+crosswave)),9.);
-		tint=mix(vec3(0.15,0.27,0.42),vec3(0.33,0.52,0.61),0.45+wave*0.35);
-		tint+=gloss*vec3(0.095,0.13,0.14);
-		float bank=2.0;
-		if(mod(shore_mask,2.0)>0.5) bank=min(bank,0.5-tile_local.x);
-		if(mod(floor(shore_mask/2.0),2.0)>0.5) bank=min(bank,0.5-tile_local.y);
-		if(mod(floor(shore_mask/4.0),2.0)>0.5) bank=min(bank,0.5+tile_local.x);
-		if(mod(floor(shore_mask/8.0),2.0)>0.5) bank=min(bank,0.5+tile_local.y);
-		// Two advancing breakers, dissipating into translucent wash on the bank.
-		float along = sin(p.x*4.3+p.y*3.7)*0.037 + sin(p.x*13.0-p.y*11.0)*0.015;
-		float phase = fract(bank*2.9+clock*0.48+along);
-		float breaker = smoothstep(0.66,0.88,phase)*(1.0-smoothstep(0.88,0.99,phase));
-		float swash = (1.0-smoothstep(0.025,0.19,bank))*(0.42+0.40*sin(clock*3.015+along*6.0));
-		float foam = clamp((breaker*0.78+swash)*(1.0-smoothstep(0.29,0.48,bank))*(0.68+0.32*grain),0.,0.85);
-		float shallows=1.0-smoothstep(0.03,0.43,bank);
-		tint=mix(tint,vec3(0.30,0.45,0.43),shallows*0.57);
-		if(up>0.6) tint=mix(tint,vec3(0.78,0.84,0.81),foam);
-		// Small rings on a world-space grid; each cell gets a stable phase.
-		vec2 rain_grid = wp.xz * 2.9;
-		vec2 rain_cell = floor(rain_grid);
-		float seed = fract(sin(dot(rain_cell,vec2(127.1,311.7)))*43758.5453);
-		float rain_phase = fract(clock*0.83+seed);
-		float radius = rain_phase*0.47;
-		float ring = 1.0-smoothstep(0.008,0.043,abs(length(fract(rain_grid)-vec2(0.5))-radius));
-		if(up>0.6) tint+=vec3(0.07,0.10,0.12)*ring*(1.0-rain_phase)*water_weather;
-		tint*=1.0-water_weather*0.18;
+	// Decorative fountains/ponds keep a small animated glint, while real
+	// map water uses its dedicated material and never enters the snow path.
+	if(pigment.a>0.10 && pigment.a<0.14 && up>0.6) {
+		float ripple=0.5+0.5*sin(wp.x*24.0+wp.z*17.0-TIME*2.2);
+		tint=mix(vec3(0.18,0.34,0.48),vec3(0.38,0.56,0.63),ripple*0.35);
 	}
+
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
 	ALBEDO=OUTPUT_IS_SRGB ? tint : srgb_to_linear(tint);
 	ROUGHNESS = 0.86;
 	if(pigment.a>0.96 && pigment.a<0.995){
 		float twinkle=0.88+0.12*sin(TIME*2.7+wp.x*4.2+wp.z*3.1);
-		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.20+holiday_glow*1.85)*twinkle;
+		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.32+holiday_glow*2.65)*twinkle;
 		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
 	} else if(pigment.a>0.49 && pigment.a<0.59 && powered>0.5){
-		vec3 emission_linear=srgb_to_linear(vec3(1.,0.60,0.23))*smoothstep(0.22,0.92,dusk)*1.25;
+		vec3 emission_linear=srgb_to_linear(vec3(1.,0.60,0.23))*smoothstep(0.22,0.92,dusk)*1.55;
 		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
 	}
 }
 """
 	mat.shader = shader
+	water_mat.shader=WATER_SHADER
 	for p in {"grass_texture":"grass","slate_texture":"slate","brick_texture":"brick","cobbles_texture":"cobbles","wood_texture":"wood","redroof_texture":"terracotta"}:
 		mat.set_shader_parameter(p,load("res://assets/materials/"+{"grass_texture":"grass","slate_texture":"slate","brick_texture":"brick","cobbles_texture":"cobbles","wood_texture":"wood","redroof_texture":"terracotta"}[p]+".png"))
 
@@ -168,7 +141,8 @@ func paint(c:int) -> Color:
 		elif c == 0xb0aa91: col.a = 0.205
 		elif c in [0x52565b,0x6c6156]: col.a = 0.22
 		elif c in [0x577139,0x85a352,0x88ac59,0x87a957,0x84a854,0x91b15e,0x709939]: col.a=0.93
-		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,0x334631,0x42593a,0x577049,0x66774b,HEDGE,0x33542e,0x294c36,0x3e673e,0x5b7849]: col.a=0.16
+		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,HEDGE]: col.a=0.16
+		elif c in [0x334631,0x42593a,0x577049,0x66774b,0x33542e,0x294c36,0x3e673e,0x5b7849]: col.a=0.18
 		elif c in [0x9f8a62,0x846346,0x6c5038,PATH]: col.a=0.27
 		elif c in [SLATE,0x767735,0x8c8a81,0x65716c]: col.a=0.84
 		elif c==TERRACOTTA: col.a=0.64
@@ -181,7 +155,7 @@ func paint(c:int) -> Color:
 # Counterclockwise coordinates supply outward normals. Godot uses clockwise front faces.
 func face(a:Vector3,b:Vector3,c:Vector3,d:Vector3,col:int):
 	var first := verts.size()
-	var n := painting.basis*((b-a).cross(c-a)).normalized()
+	var n := (painting.basis.inverse().transposed()*((b-a).cross(c-a))).normalized()
 	for p:Vector3 in [a,b,c,d]:
 		verts.push_back(painting*p)
 		normals.push_back(n)
@@ -961,7 +935,7 @@ func holiday_string(a:Vector3,b:Vector3,sag:float,count:int,style:int):
 		var at:=a.lerp(b,t)-Vector3.UP*(sin(t*PI)*sag)
 		rod(prev,at,0.008,0x294c36)
 		if i<count:
-			round_part(at.x,at.z,at.y-0.029,0.014,0.009,0.029,FESTIVE_COLORS[(i+style)%5],7)
+			round_part(at.x,at.z,at.y-0.033,0.019,0.013,0.033,FESTIVE_COLORS[(i+style)%5],7)
 		prev=at
 
 func effect_model(id:int,v:int):
@@ -1008,7 +982,7 @@ func effect_model(id:int,v:int):
 			round_part(0,0,0.065+j*0.118,r,0.021,0.23,[0x294c36,0x33542e,0x3e673e,0x33542e,0x5b7849][j],15)
 			for k in 12:
 				var a:=TAU*k/12+j*0.5
-				round_part(r*cos(a)*0.93,r*sin(a)*0.93,0.087+j*0.118,0.014,0.014,0.026,FESTIVE_COLORS[(j+k+v)%5],7)
+				round_part(r*cos(a)*0.93,r*sin(a)*0.93,0.087+j*0.118,0.019,0.016,0.032,FESTIVE_COLORS[(j+k+v)%5],7)
 				if k%3==0: shrub(r*cos(a)*0.82,r*sin(a)*0.82,0.125+j*0.118,0.02,0xb7503d)
 		# Four-point luminous star, from all viewing angles.
 		round_part(0,0,0.742,0.012,0.044,0.044,0xffdc86,8)
@@ -1054,16 +1028,23 @@ func effect_model(id:int,v:int):
 		box(0,0,0.57,0.073,0.073,0.077,0xffdc86)
 		roof(0,0,0.65,0.102,0.102,0.044,0x4a4438,0.0)
 	elif id==413:
-		# Children in winter clothing, articulated poses exchanging a snowball.
+		# Pose 0/1 crouching, 2 winding up, 3 releasing, 4 extending,
+		# 5/6 catching or ducking, 7 standing. Local +Z faces the opponent.
 		var coat:int=0x477caa if v<8 else 0xaf4e3e
 		var phase:=v%8
+		var crouch:float=[0.065,0.05,0.0,0.0,0.0,0.04,0.065,0.0][phase]
 		for side in [-1,1]:
-			box(side*0.037,0,0,0.053,0.078,0.12,0x394049)
-		box(0,0,0.11,0.14,0.105,0.145,coat)
-		shrub(0,0,0.25,0.054,0xd9b089)
-		round_part(0,0,0.334,0.061,0.047,0.038,0xffdc86 if v<8 else 0xb7503d,10)
-		for side in [-1,1]:
-			rod(Vector3(side*0.067,0.23,0),Vector3(side*0.11,0.18+0.07*sin(phase*TAU/8+side),0.07),0.041,coat)
+			box(side*0.037,0,0,0.053,0.078,0.12-crouch*0.6,0x394049)
+		box(0,0,0.11-crouch,0.14,0.105,0.145,coat)
+		shrub(0,0,0.25-crouch,0.054,0xd9b089)
+		# Knitted hat and scarf are regular cloth, not festive emitters.
+		round_part(0,0,0.334-crouch,0.061,0.047,0.038,0xe0ac59 if v<8 else 0xb7503d,10)
+		box(0,0.043,0.244-crouch,0.115,0.028,0.035,0xebe4d1)
+		var hand_y:float=[0.085,0.12,0.30,0.285,0.22,0.24,0.19,0.15][phase]
+		var hand_z:float=[0.08,0.09,-0.06,0.16,0.15,0.11,0.10,0.03][phase]
+		rod(Vector3(0.067,0.23-crouch,0),Vector3(0.10,hand_y-crouch*0.25,hand_z),0.041,coat)
+		rod(Vector3(-0.067,0.23-crouch,0),Vector3(-0.11,0.16-crouch*0.4,0.075 if phase!=6 else 0.13),0.041,coat)
+		shrub(0.10,hand_z,hand_y-crouch*0.25-0.018,0.023,0xe3e5dc)
 	elif id==414:
 		# Santa's sleigh, runners, presents, driver and four galloping reindeer.
 		for side in [-1,1]:
@@ -1132,7 +1113,24 @@ func effect_model(id:int,v:int):
 		box(0.29,0,0.105,0.17,0.086,0.023,GLASS)
 		for t in [-1,1]: box(0.05,t*0.22,0.035,0.18,0.077,0.06,0x676e71)
 
+func water_tile() -> ArrayMesh:
+	var key:=Vector2i(21,0)
+	if cache.has(key):return cache[key]
+	# Four quads per side: 32 triangles, one opaque material/draw per water
+	# chunk. Height is below land and the world-space phase matches at seams.
+	var plane:=PlaneMesh.new()
+	plane.size=Vector2.ONE
+	plane.subdivide_width=3
+	plane.subdivide_depth=3
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,plane.get_mesh_arrays())
+	mesh.surface_set_material(0,water_mat)
+	mesh.custom_aabb=AABB(Vector3(-0.5,-0.08,-0.5),Vector3(1.0,0.09,1.0))
+	cache[key]=mesh
+	return mesh
+
 func get_mesh(id:int,variant:=0) -> ArrayMesh:
+	if id==21:return water_tile()
 	var key:=Vector2i(id,variant)
 	if cache.has(key): return cache[key]
 	verts.clear()
@@ -1140,9 +1138,9 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 	normals.clear()
 	indices.clear()
 	painting=Transform3D.IDENTITY
-	if id in [0,42,21]:
+	if id in [0,42]:
 		var col:int=[0x88ac59,0x87a957,0x84a854,0x91b15e][variant%4]
-		box(0,0,-0.24,1.001,1.001,0.192 if id==21 else 0.24,0x3c66a5 if id==21 else (0xb0aa91 if id==42 else col))
+		box(0,0,-0.24,1.001,1.001,0.24,0xb0aa91 if id==42 else col)
 	elif id in [17,79]: waterfront(id,variant%4)
 	elif id==14: forestry(variant%3)
 	elif id==5: farm(variant%3)

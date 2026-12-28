@@ -2,7 +2,11 @@
 extends Control
 
 var weather := 0
-var visual_time := 0
+var visual_time := 0 # native clock retained for compatibility
+var precipitation_seconds:=0.0
+const MAX_FLAKES:=920
+var flakes:=PackedVector4Array() # x/y seed, depth, independent wind phase
+var rain_seeds:=PackedVector2Array()
 var lightning := false
 
 
@@ -11,37 +15,61 @@ var rain_opacity:=0.0
 var rain_strength:=0.0
 var initialized:=false
 
+func _prepare_precipitation():
+	if not flakes.is_empty():return
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=0xCE39093 # local visual RNG; never touches the simulation RNG
+	for i in MAX_FLAKES:
+		flakes.append(Vector4(rng.randf(),rng.randf(),rng.randf(),rng.randf()*TAU))
+		rain_seeds.append(Vector2(rng.randf(),rng.randf()))
+
+# Independent continuous seeds avoid the i*51.43 alias at 1080p. The real
+# visual clock continues while the game is paused and ignores simulation speed.
+func flake_position(i:int,extent:Vector2,time:float)->Vector2:
+	_prepare_precipitation()
+	var f:=flakes[i]
+	return Vector2(fposmod(f.x*extent.x-time*(14.0+f.z*30.0)+sin(f.w+time*0.72)*23.0,extent.x),
+		fposmod(f.y*extent.y+time*(28.0+f.z*62.0),extent.y))
+
 func reset_weather():
+	_prepare_precipitation()
+	precipitation_seconds=0.0
 	snow_opacity=1.0 if weather==4 else 0.0
 	rain_opacity=1.0 if weather in [2,3] else 0.0
 	rain_strength=1.0 if weather==3 else 0.48
 	initialized=true
+	queue_redraw()
 
 func advance_weather(delta:float):
 	if not initialized:reset_weather()
+	precipitation_seconds+=maxf(delta,0.0)
+	var was_visible:=maxf(snow_opacity,rain_opacity)>0.005
 	var blend:=1.0-exp(-delta*1.3)
 	snow_opacity=lerpf(snow_opacity,1.0 if weather==4 else 0.0,blend)
 	rain_opacity=lerpf(rain_opacity,1.0 if weather in [2,3] else 0.0,blend)
 	rain_strength=lerpf(rain_strength,1.0 if weather==3 else 0.48,blend)
-	if maxf(snow_opacity,rain_opacity)>0.005 or lightning:queue_redraw()
+	if was_visible or maxf(snow_opacity,rain_opacity)>0.005 or lightning:queue_redraw()
 
 func _draw() -> void:
-	var t:=float(visual_time)
+	if size.x<=0 or size.y<=0:return
+	_prepare_precipitation()
+	var t:=precipitation_seconds
 	if snow_opacity>0.005:
-		# Three soft depth bands: nearby flakes larger/faster, distant fine flakes.
-		for i in clampi(int(size.x*size.y/2200.0),160,1250):
-			var depth:=float(i%3)/2.0
-			var y:=fposmod(i*51.43+t*(0.052+0.065*depth),size.y)
-			var x:=fposmod(i*91.02-t*(0.026+0.04*depth)+sin(i+t*0.0017)*22.0+sin(i)*59.0,size.x)
-			var r:=0.75+1.32*depth
-			var alpha:=snow_opacity*(0.30+depth*0.48)
-			draw_circle(Vector2(x,y),r+0.9,Color(0.91,0.96,1.0,alpha*0.18))
-			draw_circle(Vector2(x,y),r,Color(0.96,0.99,1.0,alpha))
+		# Two sizes of soft flakes, with independent speeds and initial offsets.
+		# A bounded single circle per distant flake reduces canvas work.
+		for i in clampi(int(size.x*size.y/2600.0),100,MAX_FLAKES):
+			var depth:=flakes[i].z
+			var pos:=flake_position(i,size,t)
+			var r:=0.65+1.75*depth
+			var alpha:=snow_opacity*(0.34+depth*0.56)
+			if depth>0.69:draw_circle(pos,r+0.7,Color(0.91,0.96,1.0,alpha*0.18))
+			draw_circle(pos,r,Color(0.96,0.99,1.0,alpha))
 	if rain_opacity>0.005:
 		var density:=lerpf(5200.0,3000.0,rain_strength)
-		for i in clampi(int(size.x*size.y/density),160,1250):
-			var y:=fposmod(i*51.43+t*0.85,size.y)
-			var x:=fposmod(i*91.02-t*0.22+sin(i+t*0.0017)*22.0,size.x)
+		for i in clampi(int(size.x*size.y/density),100,MAX_FLAKES):
+			var seed:=rain_seeds[i]
+			var y:=fposmod(seed.y*size.y+t*(620.0+180.0*seed.x),size.y)
+			var x:=fposmod(seed.x*size.x-t*180.0+sin(seed.y*TAU+t*1.7)*11.0,size.x)
 			draw_line(Vector2(x,y),Vector2(x-5.0,y+15.0),Color(0.72,0.83,0.95,0.57*rain_opacity),1.25)
 	if lightning:
 		draw_rect(Rect2(Vector2.ZERO,size),Color(0.88,0.91,1.0,0.18))

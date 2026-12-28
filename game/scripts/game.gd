@@ -261,7 +261,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.2",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.3",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:

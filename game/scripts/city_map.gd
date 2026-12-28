@@ -316,10 +316,10 @@ func clear_chunks():
 	chunks.clear()
 	pick_boxes.clear()
 
-func batch(groups:Dictionary,id:int,v:int,pos:Vector3,span:float,powered:=false):
+func batch(groups:Dictionary,id:int,v:int,pos:Vector3,span:float,powered:=false,shore:=0):
 	var key:=Vector2i(id,v)
 	if not groups.has(key): groups[key]=[]
-	groups[key].append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*span),pos),powered])
+	groups[key].append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*span),pos),powered,shore])
 
 func refresh_chunk(key:Vector2i):
 	var data:PackedInt32Array=engine.scene_cells(Rect2i(key*CHUNK,Vector2i.ONE*CHUNK))
@@ -341,7 +341,10 @@ func refresh_chunk(key:Vector2i):
 		var mask:=data[i+6]
 		var pos:=Vector3(x,0,z)
 		var style:=absi(hash(Vector2i(x,z)))%4
-		batch(groups,terrain if terrain in [21,42] else 0,(flags>>8)&15 if terrain==21 else style,pos,1.0)
+		if terrain==21:
+			# One shared water surface per chunk; per-instance native shore mask.
+			batch(groups,21,0,pos,1.0,false,(flags>>8)&15)
+		else:batch(groups,42 if terrain==42 else 0,style,pos,1.0)
 		if flags&8: batch(groups,1,0,pos,1.0)
 		if flags&2: batch(groups,61,15,pos+Vector3.UP*0.48,1.0)
 		if flags&4 and layer==2: batch(groups,60,15,pos+Vector3.UP*0.065,1.0)
@@ -377,7 +380,7 @@ func refresh_chunk(key:Vector2i):
 		for i in rows.size():
 			mm.set_instance_transform(i,rows[i][0])
 			mm.set_instance_color(i,Color.WHITE)
-			mm.set_instance_custom_data(i,Color(float(rows[i][1]),kind.y/15.0 if kind.x==21 else 0.0,0,1))
+			mm.set_instance_custom_data(i,Color(float(rows[i][1]),float(rows[i][2])/15.0 if kind.x==21 else 0.0,0,1))
 		var mi:=MultiMeshInstance3D.new()
 		mi.multimesh=mm
 		if kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -465,7 +468,7 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 			fx+=1
 		if row[5] and not row[7]:
 			# The wake stays within the boat's water parcel and does not cast a shadow.
-			_fx(fx,408,int(visual_time/140.0)%6,Vector3(pos.x,-0.043,pos.z),0.8 if id==315 else 0.55,row[3])
+			_fx(fx,408,int(visual_time/140.0)%6,Vector3(pos.x,-0.014,pos.z),0.8 if id==315 else 0.55,row[3])
 			fx+=1
 		count+=1
 	for i in range(count,actors.size()): actors[i].hide()
@@ -507,7 +510,7 @@ func advance_atmosphere(delta:float,immediate:=false):
 	# Compatibility lights accumulate in sRGB; avoid clipping bright snow.
 	# Forward+ retains linear HDR light energy. The same native state drives both.
 	var sun_scale:=0.86 if compatibility_lighting else 1.0
-	sun.light_energy=lerpf(lerpf(0.77,0.47,atmosphere_weather),0.055,night)*sun_scale
+	sun.light_energy=lerpf(lerpf(0.77,0.47,atmosphere_weather)+0.055*atmosphere_snow,0.055,night)*sun_scale
 	var day_color:=Color("#fff8e8").lerp(Color("#d6e4ed"),atmosphere_weather*0.56)
 	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
 	env.ambient_light_energy=lerpf(0.55,0.23,night)*(0.88 if compatibility_lighting else 1.0)
@@ -517,12 +520,14 @@ func advance_atmosphere(delta:float,immediate:=false):
 	env.fog_enabled=true
 	# Reduce the washed-out snow veil; keep near-city texture contrast.
 	# Avoid a different seasonal state just because the renderer changes.
-	env.fog_density=0.0016+(0.0042*atmosphere_weather+0.0010*atmosphere_snow)*(1.0 if compatibility_lighting else 0.82)
+	# Snow should look crisp, not like dense grey fog. Retain atmospheric
+	# haze in rain, and a gentle winter veil in both camera modes.
+	env.fog_density=0.0016+(lerpf(0.0042,0.0022,atmosphere_snow)*atmosphere_weather+0.00025*atmosphere_snow)*(1.0 if compatibility_lighting else 0.82)
 	env.fog_light_color=Color("#cedde0").lerp(env.background_color,0.43).lerp(Color("#273955"),night)
 	models.mat.set_shader_parameter("dusk",night)
 	models.mat.set_shader_parameter("snow",atmosphere_snow)
 	models.mat.set_shader_parameter("holiday_glow",smoothstep(0.08,0.8,night))
-	models.mat.set_shader_parameter("water_weather",atmosphere_rain)
+	models.water_mat.set_shader_parameter("rain_amount",atmosphere_rain)
 
 func update_view():
 	if not visible or map_size<=0:return
@@ -532,7 +537,9 @@ func update_view():
 	previous_view_ms=t
 	advance_atmosphere(delta)
 
-	models.mat.set_shader_parameter("water_detail",0.0 if camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<8.0 else 1.0)
+	# Automatically skip fine normal waves/foam/rain detail at distant zoom.
+	var pixels_per_tile:=get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size) if camera.projection==Camera3D.PROJECTION_ORTHOGONAL else get_viewport().get_visible_rect().size.y/maxf(1.0,camera.position.distance_to(focus))
+	models.water_mat.set_shader_parameter("detail",1.0 if pixels_per_tile>=17.0 else 0.0)
 	var far_view:=not fly and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<=8.0 and is_instance_valid(overview)
 	if distant_overview!=far_view:
 		distant_overview=far_view
@@ -625,7 +632,7 @@ func _update_street_lights(region:Rect2i):
 			add_child(lamp)
 			street_lights.append(lamp)
 		street_lights[i].position=points[i]
-		street_lights[i].light_energy=smoothstep(0.25,1.0,darkness)*0.7
+		street_lights[i].light_energy=smoothstep(0.25,1.0,darkness)*0.94
 		street_lights[i].show()
 	for i in range(mini(points.size(),12),street_lights.size()):street_lights[i].hide()
 

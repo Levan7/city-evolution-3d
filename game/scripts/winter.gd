@@ -19,6 +19,8 @@ var counts:Dictionary={}
 var refresh_elapsed:=10.0
 var last_signature:=0
 var has_signature:=false
+var play_seconds:=0.0
+const MAX_PLAY_SCENES:=32
 var santa_wait:=0.0
 var santa_elapsed:=-1.0
 var santa_origin:=Vector3.ZERO
@@ -37,8 +39,8 @@ func _ready():
 	santa.hide()
 	santa.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	local_rng.randomize()
-	ball_mesh.radius=0.022
-	ball_mesh.height=0.044
+	ball_mesh.radius=0.028
+	ball_mesh.height=0.056
 	var white:=StandardMaterial3D.new()
 	white.albedo_color=Color("#edf4f9")
 	ball_mesh.material=white
@@ -71,6 +73,7 @@ func reset():
 	has_signature=false
 	refresh_elapsed=10.0
 	santa_elapsed=-1
+	play_seconds=0.0
 	santa_wait=0
 	santa.hide()
 	_clear_props()
@@ -102,6 +105,17 @@ func _settled(tile:Vector2i,settlement:Dictionary)->bool:
 			if settlement.has(tile+Vector2i(x,z)):return true
 	return false
 
+# Choose a free land tile next to an occupied home. Native used/building,
+# road and water cells are never candidates. On tiny villages with no clear
+# adjacent ground use the front of the existing home/park lot instead.
+func _play_spot(tile:Vector2i,span:int,open_land:Dictionary,used:Dictionary)->Vector3:
+	for j in span:
+		for q:Vector2i in [tile+Vector2i(j,span),tile+Vector2i(-1,j),tile+Vector2i(span,j),tile+Vector2i(j,-1)]:
+			if open_land.has(q) and not used.has(q):
+				used[q]=true
+				return Vector3(q.x,0.025,q.y)
+	return Vector3(tile.x+(span-1)*0.5,0.045,tile.y+(span-1)*0.5+span*0.40)
+
 func rebuild(city,force:=false):
 	var snowy:bool=city.snow>=0.25 or city.weather==4
 	var snowmen:bool=city.snow>=0.5
@@ -109,15 +123,18 @@ func rebuild(city,force:=false):
 	var festive:bool=city.festive
 	var people:bool=city.people_visible
 	var geometry:Array=[]
+	var open_land:Dictionary={}
 	for chunk:Dictionary in city.chunks.values():
 		var d:PackedInt32Array=chunk.data
 		for i in range(0,d.size(),7):
 			var id:=d[i+3]
+			if snowy and people and id in [0,42] and d[i+2]!=21 and not (d[i+5]&8):
+				open_land[Vector2i(d[i],d[i+1])]=true
 			if id in [0,21,42,43,44,45]:continue
 			# Ignore changing production flags. Only rebuild seasonal geometry
 			# when cells, occupancy, parks, network topology or season change.
 			geometry.append([d[i],d[i+1],d[i+2],id,d[i+4],d[i+5]&(OCCUPIED_HOME|128),d[i+6] if id in ROADS or id==75 else 0])
-	var signature:=hash([festive,snowy,snowmen,night,people,geometry])
+	var signature:=hash([festive,snowy,snowmen,night,people,geometry,open_land])
 	if has_signature and signature==last_signature and not force:return
 	has_signature=true
 	last_signature=signature
@@ -132,6 +149,8 @@ func rebuild(city,force:=false):
 	var fallback_angle:=0.0
 	var best_sample:=1000
 	var road_trees:=0
+	var play_used:Dictionary={}
+	var play_candidates:Array=[]
 	for row:Array in geometry:
 		var tile:=Vector2i(row[0],row[1])
 		var id:int=row[3]
@@ -178,8 +197,17 @@ func rebuild(city,force:=false):
 				var tree_pos:=pos+Vector3(-span*0.37,0.035,span*0.34)
 				_add(groups,403,variant,tree_pos,minf(span*0.50,1.1))
 				_light(tree_pos+Vector3.UP*0.52,variant)
-		if snowy and people and ((id==75 and row[6]==0 and seed%5==0) or (id in HOMES and (int(row[5])&OCCUPIED_HOME) and seed%7==0)):
-			children.append(pos+Vector3(-span*0.22,0.042,-span*0.25))
+		if snowy and people and row[2]!=21 and ((id==75 and row[6]==0) or (id in HOMES and (int(row[5])&OCCUPIED_HOME))):
+			var spot:=_play_spot(tile,int(span),open_land,play_used)
+			play_candidates.append(spot)
+			if (id==75 and seed%3==0) or (id in HOMES and seed%4==0):
+				children.append(spot)
+	# Ensure a small starter city has one playful pair, without spawning them
+	# in an empty wilderness or a city with no occupied homes / suitable park.
+	if children.is_empty() and not play_candidates.is_empty():
+		play_candidates.sort_custom(func(a,b):return a.distance_squared_to(city.focus)<b.distance_squared_to(city.focus))
+		children.append(play_candidates[0])
+	children.sort_custom(func(a,b):return a.distance_squared_to(city.focus)<b.distance_squared_to(city.focus))
 	# Small starting villages must have a visible tree too, even if their
 	# coordinate hash happens not to select one of the rare roadside trees.
 	if festive and road_trees==0 and fallback_road.x>=0:
@@ -199,11 +227,12 @@ func rebuild(city,force:=false):
 	counts[413]=children.size()
 
 func _animate_children(city):
-	var n:=mini(children.size(),96)
+	var n:=mini(children.size(),MAX_PLAY_SCENES)
 	for i in n:
 		var center:Vector3=children[i]
-		var time:float=city.visual_time/1000.0+i*0.73
-		var phase:=fposmod(time,3.2)/3.2
+		var time:=play_seconds+i*0.73
+		var turn:=int(time/1.65)%2
+		var phase:=fposmod(time,1.65)/1.65
 		for k in 2:
 			var slot:=i*2+k
 			if slot>=child_nodes.size():
@@ -211,21 +240,27 @@ func _animate_children(city):
 				moving.add_child(child)
 				child_nodes.append(child)
 			var child:=child_nodes[slot]
-			var motion:=sin(time*4.0+k)*0.025
-			child.mesh=city.models.get_mesh(413,(int(time*4.0)%8)+k*8)
-			child.position=center+Vector3((k*2-1)*0.22,0,motion)
+			var pose:=7
+			if k==turn:pose=clampi(int(phase*8),0,7)
+			elif phase>0.43 and phase<0.81:pose=6 if phase>0.62 else 5
+			child.mesh=city.models.get_mesh(413,pose+k*8)
+			var dodge:=sin(clampf((phase-0.43)/0.38,0.0,1.0)*PI)*0.085 if k!=turn else 0.0
+			child.position=center+Vector3((k*2-1)*0.28,0,dodge)
 			child.rotation.y=PI*0.5 if k==0 else -PI*0.5
-			child.scale=Vector3.ONE*0.72
+			child.scale=Vector3.ONE*0.84
 			child.show()
 		if i>=snowballs.size():
 			var ball:=MeshInstance3D.new()
 			ball.mesh=ball_mesh
+			ball.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			moving.add_child(ball)
 			snowballs.append(ball)
-		var flight:=clampf((phase-0.20)/0.55,0,1)
-		if int(time/3.2)%2==1:flight=1.0-flight
-		snowballs[i].position=center+Vector3(lerpf(-0.22,0.22,flight),0.18+sin(flight*PI)*0.24,0)
-		snowballs[i].visible=phase>0.20 and phase<0.75
+		# Windup, hand release and a clearly visible parabolic arc. Swap
+		# partners each turn. The ball returns in the other player's hand.
+		var flight:=clampf((phase-0.33)/0.39,0,1)
+		var direction:=1.0 if turn==0 else -1.0
+		snowballs[i].position=center+Vector3(lerpf(-0.17,0.17,flight)*direction,0.22+sin(flight*PI)*0.23,0)
+		snowballs[i].visible=phase>0.30 and phase<0.77
 	for i in range(n*2,child_nodes.size()):child_nodes[i].hide()
 	for i in range(n,snowballs.size()):snowballs[i].hide()
 
@@ -239,7 +274,7 @@ func _update_lights(city):
 		if i>=glow_nodes.size():
 			var glow:=MeshInstance3D.new()
 			var quad:=QuadMesh.new()
-			quad.size=Vector2.ONE*0.32
+			quad.size=Vector2.ONE*0.48
 			glow.mesh=quad
 			glow.material_override=glow_mat.duplicate()
 			glow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -248,19 +283,19 @@ func _update_lights(city):
 		var point:Vector3=ordered[i][0]
 		var hue:Color=ordered[i][1]
 		glow_nodes[i].position=point
-		glow_nodes[i].material_override.albedo_color=Color(hue,night*0.56)
+		glow_nodes[i].material_override.albedo_color=Color(hue,night*0.76)
 		glow_nodes[i].visible=night>0.01
 		if i>=12:continue
 		if i>=lamps.size():
 			var light:=OmniLight3D.new()
-			light.omni_range=1.50
+			light.omni_range=1.85
 			light.omni_attenuation=2.1
 			light.shadow_enabled=false
 			moving.add_child(light)
 			lamps.append(light)
 		lamps[i].position=point
 		lamps[i].light_color=hue.lerp(Color("#ffe5bf"),0.45)
-		lamps[i].light_energy=night*0.36
+		lamps[i].light_energy=night*0.48
 		lamps[i].visible=night>0.01
 	for i in range(n,glow_nodes.size()):glow_nodes[i].hide()
 	for i in range(mini(n,12),lamps.size()):lamps[i].hide()
@@ -298,6 +333,7 @@ func update_scene(city,delta:float):
 	var enabled:bool=not city.distant_overview and not city.hide_buildings and not city.property_view and city.layer==0
 	visible=enabled
 	advance_santa(city,delta)
+	play_seconds+=maxf(delta,0.0)
 	if not enabled:
 		_hide_motion()
 		return
