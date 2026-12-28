@@ -18,6 +18,7 @@ var atmosphere_weather:=0.0
 var atmosphere_snow:=0.0
 var atmosphere_rain:=0.0
 var atmosphere_initialized:=false
+var compatibility_lighting:=RenderingServer.get_current_rendering_method()=="gl_compatibility"
 var previous_view_ms:=-1
 var flight_projection:=Camera3D.PROJECTION_ORTHOGONAL
 var flight_distance:=19.0
@@ -503,15 +504,20 @@ func advance_atmosphere(delta:float,immediate:=false):
 	atmosphere_rain=lerpf(atmosphere_rain,rain_target,blend)
 	var night:=atmosphere_darkness
 	var dusk_amount:=sin(PI*night)
-	sun.light_energy=lerpf(lerpf(0.77,0.47,atmosphere_weather),0.055,night)
+	# Compatibility lights accumulate in sRGB; avoid clipping bright snow.
+	# Forward+ retains linear HDR light energy. The same native state drives both.
+	var sun_scale:=0.86 if compatibility_lighting else 1.0
+	sun.light_energy=lerpf(lerpf(0.77,0.47,atmosphere_weather),0.055,night)*sun_scale
 	var day_color:=Color("#fff8e8").lerp(Color("#d6e4ed"),atmosphere_weather*0.56)
 	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
-	env.ambient_light_energy=lerpf(0.55,0.23,night)
+	env.ambient_light_energy=lerpf(0.55,0.23,night)*(0.88 if compatibility_lighting else 1.0)
 	env.ambient_light_color=Color("#edf3f4").lerp(Color("#d9e7ed"),atmosphere_weather*0.55).lerp(Color("#96afd8"),night)
 	env.background_color=Color("#9dbbd0").lerp(Color("#b8cbd1"),atmosphere_weather*0.62).lerp(Color("#202d48"),night)
 	sun.rotation_degrees=Vector3(-52+24*dusk_amount,-34,0)
 	env.fog_enabled=true
-	env.fog_density=0.0016+0.0068*atmosphere_weather+0.0014*atmosphere_snow
+	# Reduce the washed-out snow veil; keep near-city texture contrast.
+	# Avoid a different seasonal state just because the renderer changes.
+	env.fog_density=0.0016+(0.0042*atmosphere_weather+0.0010*atmosphere_snow)*(1.0 if compatibility_lighting else 0.82)
 	env.fog_light_color=Color("#cedde0").lerp(env.background_color,0.43).lerp(Color("#273955"),night)
 	models.mat.set_shader_parameter("dusk",night)
 	models.mat.set_shader_parameter("snow",atmosphere_snow)

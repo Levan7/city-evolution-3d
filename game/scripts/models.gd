@@ -28,12 +28,15 @@ render_mode cull_disabled, specular_disabled;
 uniform float snow = 0.0;
 uniform float water_weather = 0.0;
 uniform float water_detail = 1.0;
-uniform sampler2D grass_texture : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D slate_texture : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D brick_texture : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D cobbles_texture : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D wood_texture : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D redroof_texture : source_color, repeat_enable, filter_linear_mipmap;
+// These are deliberately RAW sampled palette/detail maps, not GPU albedo
+// textures. Their channels drive snow thresholds and grain in authored
+// sRGB space. Convert the final assembled palette exactly once below.
+uniform sampler2D grass_texture : repeat_enable, filter_linear_mipmap;
+uniform sampler2D slate_texture : repeat_enable, filter_linear_mipmap;
+uniform sampler2D brick_texture : repeat_enable, filter_linear_mipmap;
+uniform sampler2D cobbles_texture : repeat_enable, filter_linear_mipmap;
+uniform sampler2D wood_texture : repeat_enable, filter_linear_mipmap;
+uniform sampler2D redroof_texture : repeat_enable, filter_linear_mipmap;
 uniform float dusk = 0.0;
 uniform float holiday_glow = 0.0;
 varying float up;
@@ -47,6 +50,12 @@ void vertex(){
 	tile_local = VERTEX.xz;
 	up = (MODEL_NORMAL_MATRIX * NORMAL).y;
 	wp = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+}
+vec3 srgb_to_linear(vec3 c){
+	return mix(c/12.92,pow((max(c,vec3(0.0))+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));
+}
+vec3 linear_to_srgb(vec3 c){
+	return mix(c*12.92,1.055*pow(max(c,vec3(0.0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c));
 }
 void fragment(){
 	float grain = texture(grass_texture,(wp.xz+wp.yy*0.46)*1.36).g;
@@ -70,10 +79,10 @@ void fragment(){
 	float drift = texture(grass_texture,wp.xz*0.37+vec2(0.13,0.71)).g;
 	float speckle = texture(grass_texture,(wp.xz+wp.yy*0.28)*3.4).r;
 	float cover = smoothstep(0.23,0.86,up) * smoothstep(0.08,0.70,snow);
-	float patch = smoothstep(0.15,0.68,drift + snow*0.24);
-	vec3 fresh = vec3(0.87,0.90,0.91) + (grain-0.5)*0.14;
+	float patch = smoothstep(0.28,0.73,drift + snow*0.12);
+	vec3 fresh = vec3(0.82,0.86,0.87) + (grain-0.5)*0.18 + (speckle-0.3)*0.05;
 	if (pigment.a>0.90 && pigment.a<0.96) {
-		tint=mix(tint,fresh,cover*(0.63+0.34*patch));
+		tint=mix(tint,fresh,cover*(0.42+0.49*patch));
 	} else if(pigment.a>0.195 && pigment.a<0.215) {
 		tint=mix(tint,vec3(0.70,0.70,0.63),0.24*grain);
 		tint=mix(tint,fresh,cover*patch*0.48);
@@ -81,8 +90,8 @@ void fragment(){
 		// Crown tops hold snow; the shaded undersides retain evergreen colour.
 		float leaf=texture(grass_texture,(wp.xz+wp.yy*0.65)*1.4).r;
 		tint*=0.81+0.46*leaf;
-		float crown=smoothstep(0.03,0.72,up)*smoothstep(0.14,0.68,leaf+snow*0.24);
-		tint=mix(tint,fresh,snow*crown*0.92);
+		float crown=smoothstep(0.03,0.72,up)*smoothstep(0.14,0.68,leaf+snow*0.18);
+		tint=mix(tint,fresh,snow*crown*0.78);
 	} else if(pigment.a>0.59 && pigment.a<0.89) {
 		// Roof ridges and shallow slopes collect snow, steep walls keep the texture.
 		float roofpatch=smoothstep(0.12,0.70,drift*0.7+speckle*0.3+snow*0.25);
@@ -134,14 +143,15 @@ void fragment(){
 		tint*=1.0-water_weather*0.18;
 	}
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
-	if (!OUTPUT_IS_SRGB) { tint=pow(tint,vec3(2.2)); }
-	ALBEDO=tint;
+	ALBEDO=OUTPUT_IS_SRGB ? tint : srgb_to_linear(tint);
 	ROUGHNESS = 0.86;
 	if(pigment.a>0.96 && pigment.a<0.995){
 		float twinkle=0.88+0.12*sin(TIME*2.7+wp.x*4.2+wp.z*3.1);
-		EMISSION = pow(pigment.rgb,vec3(2.2))*(0.55+holiday_glow*2.4)*twinkle;
+		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.20+holiday_glow*1.85)*twinkle;
+		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
 	} else if(pigment.a>0.49 && pigment.a<0.59 && powered>0.5){
-		EMISSION = vec3(1.,0.60,0.23)*smoothstep(0.22,0.92,dusk)*1.25;
+		vec3 emission_linear=srgb_to_linear(vec3(1.,0.60,0.23))*smoothstep(0.22,0.92,dusk)*1.25;
+		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
 	}
 }
 """

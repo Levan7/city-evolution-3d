@@ -100,13 +100,14 @@ func setup(g,which:String):
 			fields.GraphicsRenderer=game._key(holder,Rect2(116,644,530,36),"",act.bind("GraphicsRenderer"))
 			fields.GraphicsRenderer.name="GraphicsRenderer"
 			fields.GraphicsRenderer.tooltip_text="Switch between OpenGL and Vulkan. Requires a restart."
+			fields.GraphicsStatus=game._text(holder,Rect2(116,680,530,22),"",14)
 			fields.ShowFPS=game._key(holder,Rect2(664,644,546,36),"",act.bind("ShowFPS"))
 			fields.ShowFPS.name="ShowFPS"
 			fields.ShowFPS.toggle_mode=true
 			fields.ShowFPS.tooltip_text="Toggle FPS and average frame time in the top-right corner (F10)."
 			if game.active:
 				var row:=HBoxContainer.new()
-				game._place(holder,row,Rect2(116,692,885,38))
+				game._place(holder,row,Rect2(116,705,885,30))
 				game._check(row,"Street traffic",game.stats.traffic,func(on): game.engine.set_policy("traffic",int(on)))
 				game._check(row,"Pedestrians",game.stats.pedestrians,func(on): game.engine.set_policy("pedestrians",int(on)))
 				game._check(row,"Hide buildings",game.map.hide_buildings,func(_on): game._hide_high())
@@ -159,7 +160,8 @@ func _persist_world():
 	game._save_preferences()
 
 func settings():
-	fields.GraphicsRenderer.text="Renderer: "+game.RenderSettings.active_label()
+	fields.GraphicsRenderer.text=game.RenderSettings.switch_label(game.RenderSettings.current())
+	fields.GraphicsStatus.text="Current: "+game.RenderSettings.active_label()+" · Restart required"
 	fields.ShowFPS.set_pressed_no_signal(game.show_fps)
 	fields.ShowFPS.text="Show FPS counter: "+("ON" if game.show_fps else "OFF")
 	fields.BackgroundMusic.set_pressed_no_signal(game.music_on)

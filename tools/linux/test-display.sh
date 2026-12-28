@@ -2,6 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 tmp="$(mktemp -d)"
+export XDG_DATA_HOME="$tmp/data"
 trap 'rm -rf "$tmp"' EXIT
 check() {
     local expected="$1"; shift

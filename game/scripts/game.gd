@@ -261,7 +261,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.1",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.2",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -857,7 +857,7 @@ func _set_show_fps(enabled:bool):
 
 func _confirm_renderer_switch():
 	var actual:=RenderSettings.current()
-	var target:=RenderSettings.OPENGL if actual==RenderSettings.VULKAN else RenderSettings.VULKAN
+	var target:=RenderSettings.alternate(actual)
 	var content:=_open_modal("Graphics renderer",560)
 	_wrapped(content,"Current: "+RenderSettings.active_label()+"\nSwitch to "+RenderSettings.label(target)+"? Godot must restart to change the renderer.",520)
 	if city_open:_wrapped(content,"Your city will be saved to a separate restart save and reopened paused. Existing save slots will not be overwritten.",520)
@@ -894,8 +894,18 @@ func _renderer_startup()->bool:
 	if renderer_handoff.safe:
 		_save_preferences()
 		return true
-	if RenderSettings.auto_restart(renderer_preference,RenderSettings.current(),renderer_handoff,not audio_available):
-		_restart_renderer.call_deferred(renderer_preference)
+	if renderer_handoff.boot!="":
+		# The external launcher already chose the API before Godot started.
+		# If Godot itself fell back, accept the running window and persist GL.
+		var path:=RenderSettings.receipt(renderer_handoff.boot)
+		if RenderSettings.read_receipt(path)=="pending":
+			RenderSettings.write_receipt(path,"ready")
+		if not RenderSettings.matches(renderer_handoff.target):
+			renderer_preference=RenderSettings.current()
+			_save_preferences()
+			_show_error("Vulkan unavailable","Godot started using "+RenderSettings.active_label()+". The renderer setting has been restored to OpenGL.")
+	# Never boot OpenGL merely to relaunch Vulkan. The packaged launchers
+	# select the saved API. Direct editor/engine invocations retain their CLI API.
 	return true
 
 func _restore_renderer_city():

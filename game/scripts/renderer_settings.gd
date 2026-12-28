@@ -43,16 +43,18 @@ static func launch_path(executable:String,appimage:String)->String:
 	return appimage if appimage.is_absolute_path() and FileAccess.file_exists(appimage) else executable
 
 static func handoff(args:PackedStringArray)->Dictionary:
-	var result:={"token":"","target":"","resume":false,"safe":false}
+	var result:={"token":"","boot":"","target":"","resume":false,"safe":false}
 	for arg in args:
 		if arg.begins_with("--ce-renderer-handoff="):result.token=arg.get_slice("=",1)
+		elif arg.begins_with("--ce-renderer-boot="):result.boot=arg.get_slice("=",1)
 		elif arg.begins_with("--ce-renderer-target="):result.target=arg.get_slice("=",1)
 		elif arg=="--ce-renderer-resume":result.resume=true
 		elif arg==SAFE:result.safe=true
 	# Never accept a path supplied in command-line arguments.
-	var parts:PackedStringArray=result.token.split("-")
-	if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not result.target in [OPENGL,VULKAN]:
-		result.token=""
+	for key in ["token","boot"]:
+		var parts:PackedStringArray=str(result[key]).split("-")
+		if parts.size()!=2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not result.target in [OPENGL,VULKAN]:
+			result[key]=""
 	return result
 
 static func receipt(token:String)->String:
@@ -68,7 +70,8 @@ static func write_receipt(path:String,value:String)->bool:
 static func read_receipt(path:String)->String:
 	return FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
 
-static func auto_restart(preferred:String,actual:String,source_args:Dictionary,headless:bool)->bool:
-	# The normal executable starts in Compatibility, then relaunches into
-	# Vulkan if saved. A child, safe-mode launch, or headless test never loops.
-	return not headless and source_args.token=="" and not source_args.safe and preferred==VULKAN and actual!=VULKAN
+static func alternate(mode:String)->String:
+	return OPENGL if mode==VULKAN else VULKAN
+
+static func switch_label(mode:String)->String:
+	return "Switch to OpenGL" if mode==VULKAN else "Switch to Vulkan"
