@@ -7,6 +7,7 @@ const UI = preload("res://scripts/city_theme.gd")
 const TradeChart = preload("res://scripts/trade_chart.gd")
 const WeatherView = preload("res://scripts/weather.gd")
 const Help = preload("res://scripts/help.gd")
+const RenderSettings = preload("res://scripts/renderer_settings.gd")
 const QUICK_SAVE := "user://Quick Save.scn.gz"
 const AUTO_SAVE := "user://Autosave.scn.gz"
 const AUTO_SAVE_SECONDS := 1800.0
@@ -68,6 +69,9 @@ var overview_generation:=-1
 var detail_index:=0
 
 var config := ConfigFile.new()
+var renderer_preference:=RenderSettings.OPENGL
+var renderer_switching:=false
+var renderer_handoff:=RenderSettings.handoff(OS.get_cmdline_user_args())
 var sound := AudioStreamPlayer.new()
 var rain := AudioStreamPlayer.new()
 var music := AudioStreamPlayer.new()
@@ -142,6 +146,10 @@ func _ready() -> void:
 		if config.get_value("video","fullscreen",false):
 			get_window().mode=Window.MODE_FULLSCREEN
 	show_fps=bool(config.get_value("video","fps",false))
+	renderer_preference=RenderSettings.normalize(str(config.get_value("video","renderer",RenderSettings.OPENGL)))
+	if renderer_handoff.safe:
+		renderer_preference=RenderSettings.OPENGL
+		config.set_value("video","renderer",renderer_preference)
 	shadow_quality=clampi(int(config.get_value("video","shadow_quality",2)),0,2)
 	sound_on = config.get_value("audio", "effects", true)
 	playlist = CLASSIC if config.get_value("audio","classic",false) else AMBIENT
@@ -174,6 +182,7 @@ func _ready() -> void:
 	weather_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_title()
 	_build_hud()
+	_build_fps_overlay(ui_layer)
 	_begin_background_loading.call_deferred()
 
 
@@ -182,6 +191,7 @@ func _begin_background_loading() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	print("[startup] Title ready in %d ms" % (Time.get_ticks_msec() - startup_ms))
+	if not await _renderer_startup():return
 	# Construction thumbnails are loaded on demand.
 	if not audio_available:
 		return
@@ -251,7 +261,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.1",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -296,6 +306,8 @@ var map_info: Label
 var map_report: Control
 var finance_page:=0
 var fps_label:Label
+var fps_panel:Panel
+var top_right_controls:Control
 var show_fps:=false
 var shadow_quality:=2
 var fps_sample_elapsed:=0.0
@@ -373,13 +385,11 @@ func _build_hud() -> void:
 	build_panel.hide()
 	build_panel.visibility_changed.connect(_highlight)
 	var right:=Control.new()
+	top_right_controls=right
 	right.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_place(hud,right,Rect2(-200,4,200,80),Control.PRESET_TOP_RIGHT)
 	_key(right,Rect2(0,0,200,36),"Mayor",_open_mayor.bind(3))
 	_key(right,Rect2(0,44,200,36),"Transport report",_open_transit)
-	fps_label=_text(right,Rect2(84,82,112,23),"",14)
-	fps_label.add_theme_color_override("font_color",Color("#93e6a8"))
-	fps_label.visible=show_fps
 	var speeds:=_block(hud,Rect2(0,-196,200,156),Control.PRESET_BOTTOM_LEFT)
 	_text(speeds,Rect2(0,1,200,29),"GAME SPEED",15)
 	for j in 4:
@@ -813,12 +823,132 @@ func _confirm_title() -> void:
 func _open_options():
 	_desktop("options")
 
-func _save_preferences() -> void:
+func _build_fps_overlay(layer:CanvasLayer):
+	# Separate, mouse-transparent overlay, visible in the title, city and dialogs.
+	var root:=_full_root(layer)
+	fps_panel=_block(root,Rect2(-200,4,200,24),Control.PRESET_TOP_RIGHT)
+	fps_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	fps_panel.add_theme_stylebox_override("panel",UI.box(Color("#132c2bea"),UI.BORDER,1,0))
+	fps_label=_text(fps_panel,Rect2(0,0,200,24),"",14)
+	fps_label.add_theme_color_override("font_color",Color("#a4edb7"))
+	_refresh_fps_overlay()
+
+func _refresh_fps_overlay():
+	if not is_instance_valid(fps_panel):return
+	fps_panel.visible=show_fps
+	fps_label.visible=show_fps
+	# Only translate the two buttons while the counter is enabled.
+	top_right_controls.offset_top=32.0 if show_fps else 4.0
+	top_right_controls.offset_bottom=112.0 if show_fps else 84.0
+	if show_fps:_sample_fps(false)
+
+func _sample_fps(record:=true):
+	var fps:=Engine.get_frames_per_second()
+	fps_label.text="%d FPS  ·  %.1f ms"%[fps,1000.0/maxf(1.0,fps)] if fps>0 else "FPS —"
+	if active and record:map_report.add_fps(fps)
+
+func _set_show_fps(enabled:bool):
+	show_fps=enabled
+	_refresh_fps_overlay()
+	_save_preferences()
+	if is_instance_valid(modal) and modal.get_child_count()>0:
+		var screen=modal.get_child(0)
+		if screen.has_method("settings") and screen.page=="options":screen.settings()
+
+func _confirm_renderer_switch():
+	var actual:=RenderSettings.current()
+	var target:=RenderSettings.OPENGL if actual==RenderSettings.VULKAN else RenderSettings.VULKAN
+	var content:=_open_modal("Graphics renderer",560)
+	_wrapped(content,"Current: "+RenderSettings.active_label()+"\nSwitch to "+RenderSettings.label(target)+"? Godot must restart to change the renderer.",520)
+	if city_open:_wrapped(content,"Your city will be saved to a separate restart save and reopened paused. Existing save slots will not be overwritten.",520)
+	if target==RenderSettings.VULKAN:_wrapped(content,"Requires Vulkan support. If the new window cannot start, this window will stay open using OpenGL.",520)
+	content.add_child(UI.button("Apply and restart",_restart_renderer.bind(target)))
+	content.add_child(UI.button("Cancel",_open_options))
+
+func _renderer_startup()->bool:
+	if renderer_handoff.token!="":
+		var path:=RenderSettings.receipt(renderer_handoff.token)
+		# A timed-out/abandoned request must not open a second game.
+		if RenderSettings.read_receipt(path)!="pending":
+			get_tree().quit()
+			return false
+		var actual:=RenderSettings.current()
+		if not RenderSettings.matches(renderer_handoff.target):
+			RenderSettings.write_receipt(path,"failed")
+			get_tree().quit()
+			return false
+		renderer_preference=actual
+		if renderer_handoff.resume:
+			# Do not close the parent until the child has also reopened the city.
+			await _restore_renderer_city()
+			if not city_open:
+				RenderSettings.write_receipt(path,"failed")
+				get_tree().quit()
+				return false
+			await get_tree().process_frame
+			await get_tree().process_frame
+		if RenderSettings.read_receipt(path)!="pending" or not RenderSettings.write_receipt(path,"ready"):
+			get_tree().quit()
+			return false
+		return true
+	if renderer_handoff.safe:
+		_save_preferences()
+		return true
+	if RenderSettings.auto_restart(renderer_preference,RenderSettings.current(),renderer_handoff,not audio_available):
+		_restart_renderer.call_deferred(renderer_preference)
+	return true
+
+func _restore_renderer_city():
+	if not FileAccess.file_exists(RenderSettings.RESUME):return
+	await _load_city(RenderSettings.RESUME)
+	if city_open:_set_speed(0)
+
+func _restart_renderer(target:String):
+	if renderer_switching or not audio_available:return
+	renderer_switching=true
+	if city_open and not _save_city(RenderSettings.RESUME):
+		renderer_switching=false
+		return
+	var actual:=RenderSettings.current()
+	renderer_preference=target
+	if not _save_preferences():
+		renderer_preference=actual
+		renderer_switching=false
+		_show_error("Could not save renderer setting","The preferences file could not be written. No restart was attempted.")
+		return
+	var content:=_open_modal("Restarting graphics…",520,false)
+	_wrapped(content,"Starting "+RenderSettings.label(target)+". The current window will remain open until the new renderer is ready.",480)
+	var token:="%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()]
+	var path:=RenderSettings.receipt(token)
+	var pid:=-1
+	if RenderSettings.write_receipt(path,"pending"):
+		var exe:=RenderSettings.launch_path(OS.get_executable_path(),OS.get_environment("APPIMAGE"))
+		var args:=RenderSettings.launch_args(target,token,city_open,OS.has_feature("editor") and not OS.has_feature("template"),ProjectSettings.globalize_path("res://"),DisplayServer.get_name())
+		pid=OS.create_process(exe,args)
+	if pid>0:
+		var deadline:=Time.get_ticks_msec()+60000
+		while Time.get_ticks_msec()<deadline and is_inside_tree():
+			var result:=RenderSettings.read_receipt(path)
+			if result=="ready":
+				DirAccess.remove_absolute(path)
+				get_tree().quit()
+				return
+			if result=="failed" or not OS.is_process_running(pid):break
+			await get_tree().create_timer(0.15).timeout
+		# Invalidate late handoffs rather than killing unrelated processes.
+	DirAccess.remove_absolute(path)
+	renderer_preference=actual
+	_save_preferences()
+	renderer_switching=false
+	_show_error("Renderer could not start","The requested renderer did not start successfully. Your city and current renderer are unchanged. You can try again in Settings.")
+
+func _save_preferences() -> bool:
 	if DisplayServer.get_name()!="headless":
 		config.set_value("video","fullscreen",get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN])
 		if get_window().mode==Window.MODE_WINDOWED:
 			config.set_value("video","window_size",get_window().size)
 	config.set_value("video","fps",show_fps)
+	config.set_value("video","renderer",renderer_preference)
 	config.set_value("video","shadow_quality",shadow_quality)
 	config.set_value("audio","classic",playlist==CLASSIC)
 	config.set_value("audio","track",track)
@@ -828,6 +958,8 @@ func _save_preferences() -> void:
 	config.set_value("audio", "effects_volume", effects_volume)
 	if config.save("user://preferences.cfg")!=OK:
 		push_warning("Could not write preferences.cfg")
+		return false
+	return true
 
 
 func _open_controls() -> void:
@@ -857,7 +989,7 @@ func _open_controls() -> void:
 
 func _resume_save() -> String:
 	var recent := ""
-	var candidates:=[QUICK_SAVE,AUTO_SAVE]
+	var candidates:=[QUICK_SAVE,AUTO_SAVE,RenderSettings.RESUME]
 	for i in 6: candidates.append("user://Slot %d.scn.gz"%(i+1))
 	for candidate: String in candidates:
 		if FileAccess.file_exists(candidate):
@@ -993,15 +1125,14 @@ func _set_speed(id: int) -> void:
 func _process(delta: float) -> void:
 	art.pump()
 	_finish_background_audio()
-	if loading_city or not active:
-		return
-	weather_layer.holiday_tick(delta)
-	_update_rain_fade()
 	fps_sample_elapsed+=delta
 	if fps_sample_elapsed>=0.25:
 		fps_sample_elapsed=0
-		map_report.add_fps(Engine.get_frames_per_second())
-		if show_fps: fps_label.text="%d FPS"%Engine.get_frames_per_second()
+		if show_fps or active:_sample_fps()
+	if renderer_switching or loading_city or not active:
+		return
+	weather_layer.holiday_tick(delta)
+	_update_rain_fade()
 	if not dialog_open and not is_instance_valid(modal):
 		var direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		direction += Vector2(int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
@@ -1155,7 +1286,7 @@ func _zoom_input(event: InputEvent) -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if loading_city or dialog_open:
+	if renderer_switching or loading_city or dialog_open:
 		return
 	if not active:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and is_instance_valid(modal):
@@ -1232,10 +1363,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_apply_shadow_quality()
 				_save_preferences()
 				_notice("Shadows: "+["Off","Medium","High"][shadow_quality])
-			KEY_F10:
-				show_fps=not show_fps
-				fps_label.visible=show_fps
-				_save_preferences()
 			KEY_F5,KEY_F12: _save_city(QUICK_SAVE)
 			KEY_F9:
 				if map.fly: map.toggle_fly()
@@ -1282,6 +1409,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if renderer_switching:
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F10 and is_instance_valid(fps_panel):
+		_set_show_fps(not show_fps)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseMotion and active and not map.fly and (pan_held or orbit_held):
 		if pan_held: map.pan(event.relative)
 		else: map.orbit(event.relative)

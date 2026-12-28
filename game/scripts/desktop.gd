@@ -97,9 +97,16 @@ func setup(g,which:String):
 			world()
 		"options":
 			resolution=maxi(0,RES.find(get_window().size))
+			fields.GraphicsRenderer=game._key(holder,Rect2(116,644,530,36),"",act.bind("GraphicsRenderer"))
+			fields.GraphicsRenderer.name="GraphicsRenderer"
+			fields.GraphicsRenderer.tooltip_text="Switch between OpenGL and Vulkan. Requires a restart."
+			fields.ShowFPS=game._key(holder,Rect2(664,644,546,36),"",act.bind("ShowFPS"))
+			fields.ShowFPS.name="ShowFPS"
+			fields.ShowFPS.toggle_mode=true
+			fields.ShowFPS.tooltip_text="Toggle FPS and average frame time in the top-right corner (F10)."
 			if game.active:
 				var row:=HBoxContainer.new()
-				game._place(holder,row,Rect2(116,646,1050,52))
+				game._place(holder,row,Rect2(116,692,885,38))
 				game._check(row,"Street traffic",game.stats.traffic,func(on): game.engine.set_policy("traffic",int(on)))
 				game._check(row,"Pedestrians",game.stats.pedestrians,func(on): game.engine.set_policy("pedestrians",int(on)))
 				game._check(row,"Hide buildings",game.map.hide_buildings,func(_on): game._hide_high())
@@ -152,6 +159,9 @@ func _persist_world():
 	game._save_preferences()
 
 func settings():
+	fields.GraphicsRenderer.text="Renderer: "+game.RenderSettings.active_label()
+	fields.ShowFPS.set_pressed_no_signal(game.show_fps)
+	fields.ShowFPS.text="Show FPS counter: "+("ON" if game.show_fps else "OFF")
 	fields.BackgroundMusic.set_pressed_no_signal(game.music_on)
 	fields.SoundFX.set_pressed_no_signal(game.sound_on)
 	fields.Fullscreen.set_pressed_no_signal(get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN])
@@ -202,6 +212,12 @@ func act(id:String):
 		world()
 	elif page=="options":
 		match id:
+			"GraphicsRenderer":
+				game._confirm_renderer_switch()
+				return
+			"ShowFPS":
+				game._set_show_fps(fields.ShowFPS.button_pressed)
+				return
 			"BackgroundMusic","TrackNext","TrackPrev","Soundtrack":
 				if id=="Soundtrack":
 					game.playlist=game.AMBIENT if game.playlist==game.CLASSIC else game.CLASSIC
