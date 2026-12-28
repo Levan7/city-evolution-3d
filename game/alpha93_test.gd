@@ -114,8 +114,8 @@ func run():
 	m.advance_atmosphere(0,true)
 	assert(models.water_mat.get_shader_parameter("rain_amount")==0.0)
 	assert(models.mat.get_shader_parameter("snow")==1.0)
-	assert(m.env.fog_density<0.0031)
-	assert(models.mat.shader.code.contains("canopy_patch") and models.mat.shader.code.contains("0.30,0.83,up"))
+	assert(m.env.fog_density<0.0021)
+	assert(models.mat.shader.code.contains("canopy_patch") and models.mat.shader.code.contains("0.54,0.93,up"))
 	var tree_normals:PackedVector3Array=models.get_mesh(43,1).surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
 	for normal in tree_normals:assert(absf(normal.length()-1.0)<0.01)
 	print("PASS independent summer/winter water and snow, foliage normals and winter fog")
@@ -149,7 +149,20 @@ func run():
 		winter._update_lights(m)
 		w.weather=4
 		w.reset_weather()
-		await capture(output)
+		assert(RenderingServer.get_current_rendering_method()=="gl_compatibility")
+		await capture(output,true)
+		# Capture identical framing without snow for comparison.
+		m.snow=0.0
+		m.weather=0
+		m.advance_atmosphere(0,true)
+		w.weather=0
+		w.reset_weather()
+		await capture(output.get_basename()+"-clear.png" if output!="" else "")
+		m.snow=1.0
+		m.weather=4
+		m.advance_atmosphere(0,true)
+		w.weather=4
+		w.reset_weather()
 		m.darkness=1.0
 		m.advance_atmosphere(0,true)
 		winter._update_lights(m)
@@ -173,16 +186,21 @@ func run():
 	quit()
 
 
-func capture(output:String):
+func capture(output:String,check_winter:=false):
 	for i in 4:
 		await process_frame
 		await RenderingServer.frame_post_draw
 	var img:=root.get_texture().get_image()
 	assert(not img.is_empty())
 	var tones:={}
+	var clipped:=0
 	for j in 18:
 		for i in 24:
 			var c:=img.get_pixel(int(img.get_width()*(0.15+0.70*i/24.0)),int(img.get_height()*(0.08+0.72*j/18.0)))
+			if minf(c.r,minf(c.g,c.b))>0.98:clipped+=1
 			tones[Vector3i(int(c.r*31),int(c.g*31),int(c.b*31))]=true
 	assert(tones.size()>8,"Rendered city unexpectedly blank")
+	if check_winter:
+		print("[visual] near-white pixels: ",clipped,"/432")
+		assert(clipped<216,"Winter city has become a clipped white sheet")
 	if output!="":assert(img.save_png(output)==OK)

@@ -97,10 +97,7 @@ func setup(g,which:String):
 			world()
 		"options":
 			resolution=maxi(0,RES.find(get_window().size))
-			fields.GraphicsRenderer=game._key(holder,Rect2(116,644,530,36),"",act.bind("GraphicsRenderer"))
-			fields.GraphicsRenderer.name="GraphicsRenderer"
-			fields.GraphicsRenderer.tooltip_text="Switch between OpenGL and Vulkan. Requires a restart."
-			fields.GraphicsStatus=game._text(holder,Rect2(116,680,530,22),"",14)
+			fields.GraphicsStatus=game._text(holder,Rect2(116,644,530,36),"Graphics: OpenGL (Compatibility)",18)
 			fields.ShowFPS=game._key(holder,Rect2(664,644,546,36),"",act.bind("ShowFPS"))
 			fields.ShowFPS.name="ShowFPS"
 			fields.ShowFPS.toggle_mode=true
@@ -160,8 +157,6 @@ func _persist_world():
 	game._save_preferences()
 
 func settings():
-	fields.GraphicsRenderer.text=game.RenderSettings.switch_label(game.RenderSettings.current())
-	fields.GraphicsStatus.text="Current: "+game.RenderSettings.active_label()+" · Restart required"
 	fields.ShowFPS.set_pressed_no_signal(game.show_fps)
 	fields.ShowFPS.text="Show FPS counter: "+("ON" if game.show_fps else "OFF")
 	fields.BackgroundMusic.set_pressed_no_signal(game.music_on)
@@ -214,9 +209,6 @@ func act(id:String):
 		world()
 	elif page=="options":
 		match id:
-			"GraphicsRenderer":
-				game._confirm_renderer_switch()
-				return
 			"ShowFPS":
 				game._set_show_fps(fields.ShowFPS.button_pressed)
 				return

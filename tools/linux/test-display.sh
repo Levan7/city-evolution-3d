@@ -9,10 +9,10 @@ check() {
     result="$("$@")"
     [[ "$result" == "$expected" ]] || { echo "Expected $expected, got $result" >&2; exit 1; }
 }
-check '--display-driver x11' env CE_DISPLAY_DRIVER=x11 ./launch-godot.sh echo
-check '--headless --quit-after 5' env CE_DISPLAY_DRIVER=wayland ./launch-godot.sh echo --headless --quit-after 5
-check '--display-driver x11' env CE_DISPLAY_DRIVER=wayland ./launch-godot.sh echo --display-driver x11
-check '--display-driver x11' env CE_DISPLAY_DRIVER=auto WAYLAND_DISPLAY=not-a-socket XDG_RUNTIME_DIR="$tmp" DISPLAY=:0 ./launch-godot.sh echo
+check '--rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11' env CE_DISPLAY_DRIVER=x11 ./launch-godot.sh echo
+check '--rendering-method gl_compatibility --rendering-driver opengl3 --headless --quit-after 5' env CE_DISPLAY_DRIVER=wayland ./launch-godot.sh echo --headless --quit-after 5
+check '--rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11' env CE_DISPLAY_DRIVER=wayland ./launch-godot.sh echo --display-driver x11
+check '--rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11' env CE_DISPLAY_DRIVER=auto WAYLAND_DISPLAY=not-a-socket XDG_RUNTIME_DIR="$tmp" DISPLAY=:0 ./launch-godot.sh echo
 python3 - "$tmp" <<'PY'
 import socket, sys, subprocess, os
 d=sys.argv[1]
@@ -25,7 +25,7 @@ except PermissionError:
 s.bind(d+'/wayland-0')
 s.listen()
 out=subprocess.check_output(['./launch-godot.sh','echo'],env=dict(os.environ,CE_DISPLAY_DRIVER='auto',XDG_RUNTIME_DIR=d,WAYLAND_DISPLAY='wayland-0',DISPLAY=':0'),text=True)
-assert out.strip()=='--display-driver wayland',out
+assert out.strip()=='--rendering-method gl_compatibility --rendering-driver opengl3 --display-driver wayland',out
 print("PASS native Wayland socket selection")
 PY
 echo "PASS X11 fallback, explicit driver and headless overrides"

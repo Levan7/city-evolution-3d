@@ -78,12 +78,12 @@ jobs:
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/visual-test-profile
           CE_TEST_EMPTY_PROFILE: "1"
-          CE_VISUAL_OUTPUT: ${{ runner.temp }}/alpha93-winter.png
+          CE_VISUAL_OUTPUT: ${{ runner.temp }}/alpha94-winter.png
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          timeout 240 xvfb-run -a -s "-screen 0 1280x800x24" "$GODOT_EXE" --path game --rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11 --audio-driver Dummy --resolution 1280x800 -s alpha93_test.gd 2>&1 | tee "$RUNNER_TEMP/alpha93-visual.log"
-          grep -q 'PASS rendered winter, night and shoreline frames' "$RUNNER_TEMP/alpha93-visual.log"
-          if grep -Ei 'SCRIPT ERROR|^ERROR:|shader compilation error|shader error' "$RUNNER_TEMP/alpha93-visual.log"; then exit 1; fi
+          timeout 240 xvfb-run -a -s "-screen 0 1280x800x24" "$GODOT_EXE" --path game --rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11 --audio-driver Dummy --resolution 1280x800 -s alpha93_test.gd 2>&1 | tee "$RUNNER_TEMP/alpha94-visual.log"
+          grep -q 'PASS rendered winter, night and shoreline frames' "$RUNNER_TEMP/alpha94-visual.log"
+          if grep -Ei 'SCRIPT ERROR|^ERROR:|shader compilation error|shader error' "$RUNNER_TEMP/alpha94-visual.log"; then exit 1; fi
       - name: Export Linux release
         run: |
           mkdir -p "$RUNNER_TEMP/linux-export"
@@ -102,7 +102,7 @@ jobs:
           curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool.AppImage"
           curl --fail --location --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$RUNNER_TEMP/runtime-x86_64"
           chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
-          image="linux-release/CityEvolution-39-Godot3D-Alpha9.3-Linux-x86_64.AppImage"
+          image="linux-release/CityEvolution-39-Godot3D-Alpha9.4-Linux-x86_64.AppImage"
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool.AppImage" --no-appstream --runtime-file "$RUNNER_TEMP/runtime-x86_64" "$RUNNER_TEMP/CityEvolution3D.AppDir" "$image"
           chmod +x "$image"
           test -s "$image"
@@ -118,7 +118,7 @@ jobs:
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-39-Godot3D-Alpha9.3-Linux-AppImage
+          name: CityEvolution-39-Godot3D-Alpha9.4-Linux-AppImage
           path: linux-release/
           if-no-files-found: error
 
@@ -129,7 +129,7 @@ jobs:
           name: Linux-build-diagnostics
           path: |
             ${{ runner.temp }}/*.log
-            ${{ runner.temp }}/alpha93-winter*.png
+            ${{ runner.temp }}/alpha94-winter*.png
           if-no-files-found: ignore
   windows:
     runs-on: windows-latest
@@ -154,7 +154,7 @@ jobs:
           cmake --build build --target city_bridge catalogue_smoke --parallel 3
           ./build/catalogue_smoke.exe || exit 1
           test -s game/bin/city_bridge.dll
-          # The public EXE chooses a stored graphics API before starting Godot.
+          # The public EXE starts the supported OpenGL renderer once.
           g++ -std=c++17 -O2 -static -municode -mwindows tools/windows/launcher.cpp -o build/CityEvolution3D.exe -lshell32
           test -s build/CityEvolution3D.exe
           ccache --show-stats
@@ -196,13 +196,13 @@ jobs:
           Copy-Item README.md,COPYING.txt,COPYING-data.txt $out
           Copy-Item licenses $out -Recurse
           $log = Join-Path $env:RUNNER_TEMP 'windows-startup.log'
-          $proc = Start-Process "$out/CityEvolution3D.exe" -WorkingDirectory $out -ArgumentList "--headless --quit-after 12 --log-file `"$log`"" -PassThru
+          $proc = Start-Process "$out/CityEvolution3D.exe" -WorkingDirectory $out -ArgumentList "--rendering-method forward_plus --rendering-driver vulkan --headless --quit-after 12 --log-file `"$log`"" -PassThru
           if (!$proc.WaitForExit(60000)) { $proc.Kill(); throw 'Launch timed out' }
           Get-Content $log
           if ($proc.ExitCode -ne 0 -or !(Select-String $log -Pattern 'Title ready') -or (Select-String $log -Pattern 'SCRIPT ERROR|^ERROR:')) { throw 'Exported EXE startup failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-39-Godot3D-Alpha9.3-Windows
+          name: CityEvolution-39-Godot3D-Alpha9.4-Windows
           path: windows-release/
       - name: Upload Windows diagnostics
         if: always()

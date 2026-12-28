@@ -17,8 +17,8 @@ var atmosphere_darkness:=0.0
 var atmosphere_weather:=0.0
 var atmosphere_snow:=0.0
 var atmosphere_rain:=0.0
+var atmosphere_fog:=0.0016
 var atmosphere_initialized:=false
-var compatibility_lighting:=RenderingServer.get_current_rendering_method()=="gl_compatibility"
 var previous_view_ms:=-1
 var flight_projection:=Camera3D.PROJECTION_ORTHOGONAL
 var flight_distance:=19.0
@@ -505,24 +505,26 @@ func advance_atmosphere(delta:float,immediate:=false):
 	atmosphere_weather=lerpf(atmosphere_weather,cloud,blend)
 	atmosphere_snow=lerpf(atmosphere_snow,snow,blend)
 	atmosphere_rain=lerpf(atmosphere_rain,rain_target,blend)
+	# Interpolate density itself: multiplying two fading weather factors
+	# otherwise creates a brief fog spike while snow clears.
+	var fog_target:=0.0016+lerpf(0.0042,0.00060,snow)*cloud+0.0001*snow
+	atmosphere_fog=lerpf(atmosphere_fog,fog_target,blend)
 	var night:=atmosphere_darkness
 	var dusk_amount:=sin(PI*night)
-	# Compatibility lights accumulate in sRGB; avoid clipping bright snow.
-	# Forward+ retains linear HDR light energy. The same native state drives both.
-	var sun_scale:=0.86 if compatibility_lighting else 1.0
-	sun.light_energy=lerpf(lerpf(0.77,0.47,atmosphere_weather)+0.055*atmosphere_snow,0.055,night)*sun_scale
-	var day_color:=Color("#fff8e8").lerp(Color("#d6e4ed"),atmosphere_weather*0.56)
+	# One authored lighting profile for the supported OpenGL renderer.
+	# Lower winter exposure, not a grey overlay: preserve roof, leaf and snow
+	# texture contrast while leaving clear summer lighting close to Alpha 9.3.
+	sun.light_energy=lerpf(lerpf(0.67,0.38,atmosphere_weather)*(1.0-0.16*atmosphere_snow),0.047,night)
+	var day_color:=Color("#fff8ed").lerp(Color("#e8eef1"),atmosphere_weather*0.45)
 	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
-	env.ambient_light_energy=lerpf(0.55,0.23,night)*(0.88 if compatibility_lighting else 1.0)
-	env.ambient_light_color=Color("#edf3f4").lerp(Color("#d9e7ed"),atmosphere_weather*0.55).lerp(Color("#96afd8"),night)
+	env.ambient_light_energy=lerpf(0.48-0.07*atmosphere_snow,0.20,night)
+	env.ambient_light_color=Color("#edf3f4").lerp(Color("#e3ecf0"),atmosphere_weather*0.35).lerp(Color("#96afd8"),night)
 	env.background_color=Color("#9dbbd0").lerp(Color("#b8cbd1"),atmosphere_weather*0.62).lerp(Color("#202d48"),night)
 	sun.rotation_degrees=Vector3(-52+24*dusk_amount,-34,0)
 	env.fog_enabled=true
-	# Reduce the washed-out snow veil; keep near-city texture contrast.
-	# Avoid a different seasonal state just because the renderer changes.
-	# Snow should look crisp, not like dense grey fog. Retain atmospheric
-	# haze in rain, and a gentle winter veil in both camera modes.
-	env.fog_density=0.0016+(lerpf(0.0042,0.0022,atmosphere_snow)*atmosphere_weather+0.00025*atmosphere_snow)*(1.0 if compatibility_lighting else 0.82)
+	# Light distant haze, never an opaque grey veil over the nearby town.
+	# Snow remains a material/weather effect independent of camera projection.
+	env.fog_density=atmosphere_fog
 	env.fog_light_color=Color("#cedde0").lerp(env.background_color,0.43).lerp(Color("#273955"),night)
 	models.mat.set_shader_parameter("dusk",night)
 	models.mat.set_shader_parameter("snow",atmosphere_snow)

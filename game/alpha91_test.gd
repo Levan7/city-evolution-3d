@@ -1,16 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 extends SceneTree
-const Render=preload("res://scripts/renderer_settings.gd")
 
 func _initialize():
 	run.call_deferred()
-
-func find_button(node:Node,caption:String)->Button:
-	if node is Button and node.text==caption:return node
-	for child in node.get_children():
-		var found:=find_button(child,caption)
-		if found!=null:return found
-	return null
 
 func run():
 	var g=load("res://main.tscn").instantiate()
@@ -20,7 +12,8 @@ func run():
 	g._set_show_fps(false)
 	g._desktop("options")
 	var options=g.modal.get_child(0)
-	assert(options.fields.GraphicsRenderer.text==Render.switch_label(Render.current()))
+	assert(not options.fields.has("GraphicsRenderer"))
+	assert(options.fields.GraphicsStatus.text=="Graphics: OpenGL (Compatibility)")
 	assert(options.fields.ShowFPS.text.ends_with("OFF"))
 	options.fields.ShowFPS.button_pressed=true
 	options.fields.ShowFPS.pressed.emit()
@@ -40,15 +33,10 @@ func run():
 	g._input(e)
 	assert(not g.show_fps and not g.fps_panel.visible and not options.fields.ShowFPS.button_pressed)
 	assert(g.top_right_controls.offset_top==4.0)
-	options.fields.GraphicsRenderer.pressed.emit()
-	assert(find_button(g.modal,"Apply and restart")!=null)
-	assert(find_button(g.modal,"Cancel")!=null)
-	find_button(g.modal,"Cancel").pressed.emit()
-	assert(g.modal.get_child(0).fields.has("GraphicsRenderer"))
-	print("PASS Settings renderer restart confirmation and top-right FPS switch, F10 and saved preference")
+	print("PASS FPS switch, F10 and saved preference without retired renderer controls")
 
-	# Headless test: use the real native simulation and check the in-game
-	# options, the restart save and its paused round-trip. No GPU claimed.
+	# Keep the legacy restart save readable after removing the switcher.
+
 	await g._open_scenario("good_times")
 	g._set_speed(0)
 	var before:Dictionary=g.engine.snapshot()
@@ -57,62 +45,14 @@ func run():
 	options.fields.ShowFPS.button_pressed=true
 	options.fields.ShowFPS.pressed.emit()
 	assert(g.active and g.fps_panel.visible)
-	assert(g._save_city(Render.RESUME))
-	await g._restore_renderer_city()
+	assert(g._save_city(g.LEGACY_RENDERER_RESUME))
+	await g._load_city(g.LEGACY_RENDERER_RESUME)
+	g._set_speed(0)
 	assert(g.active and g.speed==0)
 	var after:Dictionary=g.engine.snapshot()
 	assert(before.money==after.money and before.population==after.population and before.size==after.size)
-	assert(g._resume_save()==Render.RESUME or FileAccess.file_exists(Render.RESUME))
-	print("PASS native city preserved in dedicated renderer restart save and reopens paused")
-
-	var args:=Render.launch_args(Render.VULKAN,"12-34",true,false,"/source","Wayland")
-	assert(not args.has("--main-pack") and not args.has("--path"))
-	assert(args[args.find("--rendering-method")+1]=="forward_plus")
-	assert(args[args.find("--rendering-driver")+1]=="vulkan")
-	assert(args[args.find("--display-driver")+1]=="wayland")
-	var userargs:=args.slice(args.find("--")+1)
-	var info:=Render.handoff(userargs)
-	assert(info.token=="12-34" and info.target==Render.VULKAN and info.resume)
-	assert(info.boot=="")
-	var safe:=Render.handoff(PackedStringArray([Render.SAFE]))
-	assert(safe.safe)
-	var plain:=Render.handoff(PackedStringArray())
-	assert(plain.token=="" and plain.boot=="")
-	assert(Render.handoff(PackedStringArray(["--ce-renderer-handoff=../bad","--ce-renderer-target=forward_plus"])).token=="")
-	args=Render.launch_args(Render.OPENGL,"12-34",false,true,"/source","X11")
-	assert(args[args.find("--path")+1]=="/source")
-	assert(args[args.find("--rendering-method")+1]=="gl_compatibility")
-	assert(args[args.find("--rendering-driver")+1]=="opengl3")
-	var receipt:=Render.receipt("12-34")
-	assert(Render.write_receipt(receipt,"pending"))
-	assert(Render.read_receipt(receipt)=="pending")
-	assert(Render.write_receipt(receipt,"failed"))
-	assert(Render.read_receipt(receipt)=="failed")
-	DirAccess.remove_absolute(receipt)
-	assert(Render.read_receipt(receipt)=="")
-	print("PASS actual renderer detection, launch arguments, safe recovery and no restart loop")
-
-	# Start real independent Godot processes to exercise the receipt sent
-	# after the title has initialized, including a mismatched renderer.
-	# Headless only: this verifies the restart protocol, not GPU support.
-	if OS.has_feature("editor"):
-		var token:="%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()]
-		var path:=Render.receipt(token)
-		var output:Array=[]
-		assert(Render.write_receipt(path,"pending"))
-		var child_args:=PackedStringArray(["--headless","--quit-after","180"])
-		child_args.append_array(Render.launch_args(Render.VULKAN,token,true,true,ProjectSettings.globalize_path("res://"),"headless"))
-		assert(OS.execute(OS.get_executable_path(),child_args,output,true)==0)
-		assert(Render.read_receipt(path)=="ready","Child process did not send its ready receipt: "+str(output))
-		assert(Render.write_receipt(path,"pending"))
-		child_args=PackedStringArray(["--headless","--quit-after","180"])
-		child_args.append_array(Render.launch_args(Render.OPENGL,token,false,true,ProjectSettings.globalize_path("res://"),"headless"))
-		child_args[child_args.find("--ce-renderer-target="+Render.OPENGL)]="--ce-renderer-target="+Render.VULKAN
-		output.clear()
-		assert(OS.execute(OS.get_executable_path(),child_args,output,true)==0)
-		assert(Render.read_receipt(path)=="failed","Mismatched child should fail: "+str(output))
-		DirAccess.remove_absolute(path)
-		print("PASS independent-process renderer handshake and mismatch rejection (headless)")
+	assert(g._resume_save()==g.LEGACY_RENDERER_RESUME or FileAccess.file_exists(g.LEGACY_RENDERER_RESUME))
+	print("PASS legacy renderer restart save remains accessible through Continue and loads paused")
 	g.queue_free()
 	await process_frame
 	quit()

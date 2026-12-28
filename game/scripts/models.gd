@@ -28,9 +28,8 @@ func _init():
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 uniform float snow = 0.0;
-// These are deliberately RAW sampled palette/detail maps, not GPU albedo
-// textures. Their channels drive snow thresholds and grain in authored
-// sRGB space. Convert the final assembled palette exactly once below.
+// Raw authored pigments and detail textures. Output conversion is kept
+// separate from all masks, so texture decoding cannot change snow coverage.
 uniform sampler2D grass_texture : repeat_enable, filter_linear_mipmap;
 uniform sampler2D slate_texture : repeat_enable, filter_linear_mipmap;
 uniform sampler2D brick_texture : repeat_enable, filter_linear_mipmap;
@@ -53,6 +52,20 @@ vec3 srgb_to_linear(vec3 c){
 vec3 linear_to_srgb(vec3 c){
 	return mix(c*12.92,1.055*pow(max(c,vec3(0.0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c));
 }
+// Continuous, non-repeating world-space value noise. Grass detail used as
+// the snow mask previously produced muddy repeated streaks on terrain and trees.
+float snow_hash(vec2 p){
+	vec3 h=fract(vec3(p.xyx)*0.1031);
+	h+=dot(h,h.yzx+33.33);
+	return fract((h.x+h.y)*h.z);
+}
+float snow_noise(vec2 p){
+	vec2 cell=floor(p);
+	vec2 f=fract(p);
+	f=f*f*(3.0-2.0*f);
+	return mix(mix(snow_hash(cell),snow_hash(cell+vec2(1.0,0.0)),f.x),
+		mix(snow_hash(cell+vec2(0.0,1.0)),snow_hash(cell+vec2(1.0)),f.x),f.y);
+}
 void fragment(){
 	float grain = texture(grass_texture,(wp.xz+wp.yy*0.46)*1.36).g;
 	vec4 pigment = vec4(UV,UV2);
@@ -71,40 +84,51 @@ void fragment(){
 	if(pigment.a>0.25 && pigment.a<0.29) tex=0.66+texture(cobbles_texture,uv*0.48).r*0.75;
 	if(pigment.a>0.29 && pigment.a<0.39) tex=0.72+dot(texture(wood_texture,uv).rgb,vec3(0.3,0.5,0.2))*0.65;
 	tint*=tex;
-	// Wind-blown drift patches track world position, not tile/instance boundaries.
-	float drift = texture(grass_texture,wp.xz*0.37+vec2(0.13,0.71)).g;
-	float speckle = texture(grass_texture,(wp.xz+wp.yy*0.28)*3.4).r;
-	float cover = smoothstep(0.23,0.86,up) * smoothstep(0.08,0.70,snow);
-	float snow_patch = smoothstep(0.28,0.73,drift + snow*0.12);
-	vec3 fresh = vec3(0.89,0.91,0.91) + (grain-0.5)*0.12 + (speckle-0.3)*0.04;
+	// Snow is a clean, cool layer with broad organic drift patterns, not a
+	// white version of the grass texture. Preserve base-pigment contrast.
+	float winter=smoothstep(0.08,0.90,snow);
+	float cover=smoothstep(0.23,0.86,up)*winter;
+	bool foliage=pigment.a>0.14 && pigment.a<0.19;
+	float drift=0.0;
+	if(winter>0.001 && !foliage && !(pigment.a>0.96 && pigment.a<0.995)){
+		drift=snow_noise(wp.xz*0.24);
+		if(pigment.a>0.90 && pigment.a<0.96)
+			drift=0.72*drift+0.28*snow_noise(wp.xz*0.85+vec2(3.2,1.7));
+	}
+	float snow_patch=smoothstep(0.27,0.65,drift+snow*0.10);
+	vec3 fresh=vec3(0.76,0.81,0.82)+(grain-0.45)*0.045;
 	if (pigment.a>0.90 && pigment.a<0.96) {
-		tint=mix(tint,fresh,cover*(0.36+0.58*snow_patch));
+		// Frosted sage-green grass between off-white snow banks. No yellow
+		// checkerboard and no blown-out white sheet at maximum snow.
+		vec3 frost_grass=mix(tint,vec3(0.48,0.57,0.49)*(0.95+0.10*grain),0.68*cover);
+		tint=mix(frost_grass,fresh,cover*(0.27+0.64*snow_patch));
 	} else if(pigment.a>0.195 && pigment.a<0.215) {
-		tint=mix(tint,vec3(0.70,0.70,0.63),0.24*grain);
-		tint=mix(tint,fresh,cover*snow_patch*0.48);
+		// Bare soil in winter should read as cool exposed ground, not mud.
+		vec3 frozen=vec3(0.59,0.62,0.57)+(grain-0.45)*0.045;
+		tint=mix(tint,frozen,cover*0.65);
+		tint=mix(tint,fresh,cover*(0.30+0.52*snow_patch));
 	} else if(pigment.a>0.14 && pigment.a<0.19) {
-		// Broad, soft snow caps on upper faces; don't tint every leaf grey.
-		// Use green-channel macro variation, not high-frequency grass streaks
-		// projected up the sides of crowns. Undersides and trunks stay green.
-		float leaf=texture(grass_texture,wp.xz*0.76+vec2(wp.y*0.29,wp.y*0.17)).g;
-		float canopy_patch=smoothstep(0.34,0.56,leaf+snow*0.075);
-		float cap=pigment.a>0.17 ? smoothstep(0.16,0.60,up) : smoothstep(0.30,0.83,up);
-		vec3 leaf_green=pigment.rgb*mix(0.88,1.10,leaf);
-		float crown=smoothstep(0.12,0.95,snow)*cap*(0.25+0.68*canopy_patch);
+		// Forests retain their deep green silhouettes. The snow on conifers
+		// is restricted to near-horizontal tips rather than entire cones.
+		float leaf=winter>0.001 ? snow_noise(wp.xz*3.2+wp.y*vec2(0.92,1.35)) : grain;
+		float canopy_patch=smoothstep(0.40,0.78,leaf+snow*0.08);
+		float cap=pigment.a>0.17 ? smoothstep(0.54,0.93,up) : smoothstep(0.46,0.88,up);
+		vec3 leaf_green=pigment.rgb*mix(0.94,1.10,leaf);
+		float crown=winter*cap*(0.08+0.64*canopy_patch);
 		tint=mix(leaf_green,fresh,crown);
 	} else if(pigment.a>0.59 && pigment.a<0.89) {
-		// Roof ridges and shallow slopes collect snow, steep walls keep the texture.
-		float roofpatch=smoothstep(0.12,0.70,drift*0.7+speckle*0.3+snow*0.25);
-		tint=mix(tint,fresh,cover*roofpatch*(pigment.a>0.80?0.93:0.88));
+		// Soft snow on upward-facing roof areas, leaving their original
+		// red, grey and moss roof colors readable in the starter town.
+		float roofpatch=smoothstep(0.27,0.70,drift+snow*0.13);
+		tint=mix(tint,fresh,cover*(0.22+roofpatch*0.53));
 	} else if(pigment.a>0.25 && pigment.a<0.29) {
-		tint=mix(tint,fresh,cover*snow_patch*0.37);
+		tint=mix(tint,fresh,cover*snow_patch*0.24);
 	} else if(pigment.a>0.4 && pigment.a<0.49) {
-		// Plowed roads keep a mostly clear surface, including in deep winter.
-		tint=mix(tint,fresh,cover*0.12);
+		tint=mix(tint,fresh,cover*0.08);
 	} else if(pigment.a>0.96 && pigment.a<0.995) {
-		// Holiday bulbs are never painted over by snow.
+		// Holiday colors are never painted over by snow.
 	} else if(pigment.a<0.10 || pigment.a>0.21) {
-		tint=mix(tint,fresh,cover*snow_patch*0.22);
+		tint=mix(tint,fresh,cover*snow_patch*0.12);
 	}
 
 	// Decorative fountains/ponds keep a small animated glint, while real

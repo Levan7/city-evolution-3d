@@ -53,7 +53,7 @@ void fragment(){
 	if(mod(floor(banks/8.0),2.0)>0.5) bank=min(bank,0.5+tile_xz.y);
 	bank=max(bank,0.0);
 	float shallow=1.0-smoothstep(0.03,0.49,bank);
-	vec3 tint=mix(vec3(0.18,0.36,0.51),vec3(0.30,0.55,0.52),shallow*0.85);
+	vec3 tint=mix(vec3(0.16,0.32,0.47),vec3(0.25,0.43,0.43),shallow*0.72);
 	NORMAL=normalize((VIEW_MATRIX*vec4(wave_normal,0.0)).xyz);
 	float foam=0.0;
 	if(detail>0.5) {
@@ -66,17 +66,17 @@ void fragment(){
 		vec3 fine=vec3(0.022*ripple,0.0,0.021*cross_ripple);
 		NORMAL=normalize(NORMAL+(VIEW_MATRIX*vec4(fine,0.0)).xyz);
 		float sky_glance=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
-		tint=mix(tint,vec3(0.45,0.63,0.71),sky_glance*0.40);
-		tint+=vec3(0.035,0.045,0.048)*interference;
+		tint=mix(tint,vec3(0.45,0.63,0.71),sky_glance*0.29);
+		tint+=vec3(0.022,0.027,0.030)*interference;
 		if(bank<0.49) {
 			// Inward-travelling wave front: grows offshore, breaks near the
 			// bank, then fades as wash at the waterline. Broken, not neon outlines.
 			float uneven=0.045*interference+0.026*sin(dot(p,vec2(4.9,-3.2)));
 			float travel=fract(TIME*0.46+bank*2.1+uneven);
 			float crest=smoothstep(0.66,0.86,travel)*(1.0-smoothstep(0.86,0.99,travel));
-			float wash=(1.0-smoothstep(0.01,0.10,bank))*(0.20+0.30*crest);
+			float wash=(1.0-smoothstep(0.01,0.075,bank))*(0.09+0.25*crest);
 			float taper=1.0-smoothstep(0.22,0.48,bank);
-			foam=clamp((crest*0.58+wash)*taper*(0.73+0.27*interference),0.0,0.78);
+			foam=clamp((crest*0.45+wash)*taper*(0.58+0.42*interference),0.0,0.54);
 			// A faint moving pattern in the shallows, suggesting submerged light.
 			tint+=vec3(0.015,0.030,0.025)*shallow*pow(max(0.0,interference),2.0);
 		}
@@ -89,9 +89,9 @@ void fragment(){
 			tint+=vec3(0.055,0.077,0.086)*ring*(1.0-age)*rain_amount;
 		}
 	}
-	tint=mix(tint,vec3(0.84,0.88,0.86),foam);
+	tint=mix(tint,vec3(0.74,0.82,0.81),foam);
 	tint=clamp(tint*(1.0-rain_amount*0.14),vec3(0.0),vec3(0.95));
 	ALBEDO=OUTPUT_IS_SRGB ? tint : to_linear(tint);
-	ROUGHNESS=mix(0.25,0.84,foam);
-	SPECULAR=0.36;
+	ROUGHNESS=mix(0.42,0.84,foam);
+	SPECULAR=0.22;
 }
