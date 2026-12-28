@@ -93,6 +93,7 @@ public:
     int  working_days, busy;
     int  tech_made;
     int  tail_off;
+    bool building_now = false; // transient animation state
     int  completion;
     bool completed;
     int  labor_consumed;

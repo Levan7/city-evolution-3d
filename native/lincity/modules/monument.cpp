@@ -77,7 +77,8 @@ Monument::Monument(World& world, ConstructionGroup *cstgrp) :
 
 void Monument::update()
 {
-    if ((commodityCount[STUFF_LABOR] > MONUMENT_GET_LABOR) && (completion < 100))
+    building_now = commodityCount[STUFF_LABOR] > MONUMENT_GET_LABOR && completion < 100;
+    if (building_now)
     {
         consumeStuff(STUFF_LABOR, MONUMENT_GET_LABOR);
         labor_consumed += MONUMENT_GET_LABOR;

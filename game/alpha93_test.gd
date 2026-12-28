@@ -134,15 +134,19 @@ func run():
 	m.darkness=1
 	m.advance_atmosphere(0,true)
 	winter._update_lights(m)
-	assert(winter.lamps.size()>0 and winter.lamps.size()<=12)
-	assert(winter.lamps[0].light_energy>=0.47 and winter.glow_nodes[0].visible)
-	assert(winter.glow_nodes[0].mesh.size.x>=0.47)
-	print("PASS starter village snowball flight, children throw poses and brighter bounded festive lamps")
+	assert(winter.light_count>0 and winter.light_map!=null)
+	assert(winter.halos.visible and winter.halos.multimesh.instance_count==winter.glow_points.size())
+	assert(m.models.mat.get_shader_parameter("lamp_strength")>0.9)
+	print("PASS starter village snowball flight, children throw poses and world-space festive lamps")
 
 	# CI also runs this same script with an actual Compatibility renderer.
 	# Save a frame of the real scenario to the diagnostics artifact, rather
 	# than trusting headless shader source checks alone.
 	if DisplayServer.get_name()!="headless":
+		# Only a real renderer retains the multimesh transform buffer.
+		for i in winter.light_count:
+			var anchor:Vector3=winter.halos.multimesh.get_instance_transform(i).origin
+			assert(anchor.is_equal_approx(winter.glow_points[i][0]))
 		var output:=OS.get_environment("CE_VISUAL_OUTPUT")
 		m.darkness=0.0
 		m.advance_atmosphere(0,true)

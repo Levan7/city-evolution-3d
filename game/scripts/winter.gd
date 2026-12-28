@@ -9,8 +9,6 @@ const OCCUPIED_HOME := 4096
 const SEASON_COLORS := [Color("#ff735d"),Color("#ffdc86"),Color("#78e9b4"),Color("#82c8ff"),Color("#ffb8d1")]
 var props := Node3D.new()
 var moving := Node3D.new()
-var glow_nodes:Array[MeshInstance3D]=[]
-var lamps:Array[OmniLight3D]=[]
 var children:Array[Vector3]=[]
 var child_nodes:Array[MeshInstance3D]=[]
 var snowballs:Array[MeshInstance3D]=[]
@@ -45,7 +43,7 @@ func _ready():
 	white.albedo_color=Color("#edf4f9")
 	ball_mesh.material=white
 	# Compatibility renderer: actual luminous bulbs, plus a soft additive halo
-	# on nearby lights. Does not require a high-end renderer or bloom setting.
+	# on every visible lamp. Does not require a high-end renderer or bloom setting.
 	var image:=Image.create(48,48,false,Image.FORMAT_RGBA8)
 	for y in 48:
 		for x in 48:
@@ -60,6 +58,10 @@ func _ready():
 	glow_mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
 	glow_mat.no_depth_test=false
 	glow_mat.disable_fog=false
+	glow_mat.vertex_color_use_as_albedo=true
+	halos.material_override=glow_mat
+	halos.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(halos)
 
 func _clear_props():
 	for node in props.get_children():
@@ -68,6 +70,7 @@ func _clear_props():
 	counts.clear()
 	children.clear()
 	glow_points.clear()
+	light_count=0
 
 func reset():
 	has_signature=false
@@ -82,8 +85,7 @@ func reset():
 func _hide_motion():
 	for node in child_nodes:node.hide()
 	for node in snowballs:node.hide()
-	for node in glow_nodes:node.hide()
-	for node in lamps:node.hide()
+	halos.hide()
 
 func _sample(tile:Vector2i)->int:
 	# Same unsigned hash and decorative odds as Preview 39 GameViewEffects.
@@ -159,6 +161,8 @@ func rebuild(city,force:=false):
 		var seed:=tile.x*37+tile.y*19
 		var variant:=posmod(seed,5)
 		if id in ROADS:
+			if int(row[5])&128:
+				glow_points.append([pos+Vector3(0.22,0.53,0.38),Color("#ffc47d")])
 			if row[2]==21 or not _settled(tile,settlement):continue
 			var decor:=_sample(tile)
 			var angle:=PI*0.5 if (int(row[6])&5)!=0 else 0.0
@@ -225,6 +229,7 @@ func rebuild(city,force:=false):
 		instance.multimesh=mm
 		props.add_child(instance)
 	counts[413]=children.size()
+	_build_lights(city)
 
 func _animate_children(city):
 	var n:=mini(children.size(),MAX_PLAY_SCENES)
@@ -264,41 +269,49 @@ func _animate_children(city):
 	for i in range(n*2,child_nodes.size()):child_nodes[i].hide()
 	for i in range(n,snowballs.size()):snowballs[i].hide()
 
+# Cache a small world-space irradiance field, shared by ground, roads and
+# facades. No dependence on camera distance or per-object light limits.
+var light_map:ImageTexture
+var halos:=MultiMeshInstance3D.new()
+var light_count:=0
+const DENSITY:=2
+
+func _build_lights(city):
+	var n:int=city.map_size*DENSITY
+	var image:=Image.create(n,n,false,Image.FORMAT_RGB8)
+	var mm:=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.use_colors=true
+	var quad:=QuadMesh.new()
+	quad.size=Vector2.ONE*0.54
+	mm.mesh=quad
+	light_count=glow_points.size()
+	mm.instance_count=light_count
+	for i in light_count:
+		var p:Vector3=glow_points[i][0]
+		var hue:Color=glow_points[i][1]
+		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY,p))
+		mm.set_instance_color(i,hue)
+		var center:=(Vector2(p.x,p.z)+Vector2.ONE*0.5)*DENSITY-Vector2.ONE*0.5
+		var tint:=hue.lerp(Color("#ffd798"),0.56)
+		for y in range(maxi(0,roundi(center.y)-3),mini(n,roundi(center.y)+4)):
+			for x in range(maxi(0,roundi(center.x)-3),mini(n,roundi(center.x)+4)):
+				var d2:=center.distance_squared_to(Vector2(x,y))
+				if d2>=12.25:continue
+				var gain:=0.88*exp(-d2*0.36)*(1.0-smoothstep(7.0,12.25,d2))
+				image.set_pixel(x,y,(image.get_pixel(x,y)+tint*gain).clamp())
+	halos.multimesh=mm
+	if light_map==null or light_map.get_width()!=n:
+		light_map=ImageTexture.create_from_image(image)
+	else:light_map.update(image)
+	city.models.mat.set_shader_parameter("lamp_field",light_map)
+	city.models.mat.set_shader_parameter("lamp_extent",float(city.map_size))
+
 func _update_lights(city):
-	# Pool nearest light sources; bound cost on integrated GPUs.
 	var night:=smoothstep(0.08,0.80,city.atmosphere_darkness)
-	var ordered:Array=glow_points.duplicate()
-	ordered.sort_custom(func(a,b):return a[0].distance_squared_to(city.focus)<b[0].distance_squared_to(city.focus))
-	var n:=mini(ordered.size(),24)
-	for i in n:
-		if i>=glow_nodes.size():
-			var glow:=MeshInstance3D.new()
-			var quad:=QuadMesh.new()
-			quad.size=Vector2.ONE*0.48
-			glow.mesh=quad
-			glow.material_override=glow_mat.duplicate()
-			glow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			moving.add_child(glow)
-			glow_nodes.append(glow)
-		var point:Vector3=ordered[i][0]
-		var hue:Color=ordered[i][1]
-		glow_nodes[i].position=point
-		glow_nodes[i].material_override.albedo_color=Color(hue,night*0.76)
-		glow_nodes[i].visible=night>0.01
-		if i>=12:continue
-		if i>=lamps.size():
-			var light:=OmniLight3D.new()
-			light.omni_range=1.85
-			light.omni_attenuation=2.1
-			light.shadow_enabled=false
-			moving.add_child(light)
-			lamps.append(light)
-		lamps[i].position=point
-		lamps[i].light_color=hue.lerp(Color("#ffe5bf"),0.45)
-		lamps[i].light_energy=night*0.48
-		lamps[i].visible=night>0.01
-	for i in range(n,glow_nodes.size()):glow_nodes[i].hide()
-	for i in range(mini(n,12),lamps.size()):lamps[i].hide()
+	glow_mat.albedo_color=Color(1,1,1,night*0.78)
+	halos.visible=night>0.01 and light_count>0
+	city.models.mat.set_shader_parameter("lamp_strength",night if light_count else 0.0)
 
 func advance_santa(city,delta:float):
 	# Same 8–15 minute initial / 20–35 minute repeat windows as Preview 39.
@@ -335,11 +348,12 @@ func update_scene(city,delta:float):
 	advance_santa(city,delta)
 	play_seconds+=maxf(delta,0.0)
 	if not enabled:
+		city.models.mat.set_shader_parameter("lamp_strength",0.0)
 		_hide_motion()
 		return
 	refresh_elapsed+=delta
 	if refresh_elapsed>=0.40 or not has_signature:
 		refresh_elapsed=0
 		rebuild(city)
-		_update_lights(city)
+	_update_lights(city)
 	_animate_children(city)

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "lincity/facility_upkeep.hpp"
 #include "public_transport.hpp"
 #include "lincity/transport.hpp"
 #include "lincity/world.hpp"
@@ -35,7 +36,7 @@ void TransitFacility::update(){
  int m=mode(),staff=m==0?2:8,power=m==0?0:15;
  active=hasOperatingSupplies();
  if(active){consumeStuff(STUFF_LABOR,staff);if(power)consumeStuff(STUFF_LOVOLT,power);++workingDays;}
- int cost=constructionGroup->group==GROUP_BUS_STOP?4:constructionGroup->group==GROUP_BUS_TERMINAL?18:m==1?35:m==2?40:45;
+ int cost=facilityUpkeep(constructionGroup->group);
  world.expense(cost,world.stats.expenses.transport);world.transit.upkeepMonth+=cost;
  if(world.total_time%NUMOF_DAYS_IN_MONTH==NUMOF_DAYS_IN_MONTH-1){busy=workingDays;workingDays=0;reset_prod_counters();}
 }

@@ -266,7 +266,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.6",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.7",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -537,37 +537,94 @@ func _panel(parent: Control, preset: Control.LayoutPreset, a: Vector2, b: Vector
 	return panel
 
 
-func _open_modal(heading: String, width := 440, dismissible := true) -> VBoxContainer:
-	_close_modal()
-	modal = ColorRect.new()
-	modal.color = Color(0.02, 0.05, 0.04, 0.70)
-	modal.theme = overlay_theme
-	var parent := hud if active else title
-	parent.add_child(modal)
-	modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var scroll:=ScrollContainer.new()
-	modal.add_child(scroll)
-	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	scroll.add_child(center)
-	center.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	var window := PanelContainer.new()
-	window.add_theme_stylebox_override("panel", UI.box(Color("#24343c"), UI.BORDER, 1, 0, 20, 18))
-	center.add_child(window)
-	modal_body = UI.column(window, 12)
-	modal_body.custom_minimum_size.x = width
-	var header := UI.row(modal_body)
-	var label := UI.label(heading, 27, UI.ACCENT)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(label)
-	if dismissible:
-		header.add_child(UI.button("Close", _close_modal))
-	modal_body.add_child(HSeparator.new())
-	return modal_body
+# Child reports retain the paused parent and its current drag position.
+var window_stack:Array=[]
+var window_positions:Dictionary={}
 
+func _begin_window(heading:String):
+	var prior:String=modal.get_meta("heading","") if is_instance_valid(modal) else ""
+	if (prior.begins_with("CITY HALL") and heading in ["CITY ADVISORS","Local press"]) or (prior=="Local press" and heading=="The City Times archive"):
+		window_stack.append([modal,modal_body,civic.panel])
+		modal=null
+		modal_body=null
+	else:
+		_close_modal()
+	modal=ColorRect.new()
+	modal.set_meta("heading",heading)
+	modal.color=Color.TRANSPARENT
+	modal.theme=overlay_theme
+	(hud if active else title).add_child(modal)
+	modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func _dismiss_window():
+	if window_stack.is_empty():
+		_close_modal()
+		return
+	modal.hide()
+	modal.queue_free()
+	var previous:Array=window_stack.pop_back()
+	modal=previous[0]
+	modal_body=previous[1]
+	if is_instance_valid(previous[2]):civic.panel=previous[2]
+
+func _fit_window(win:Control):
+	var bounds:Control=win.get_parent()
+	var room:Vector2=(bounds.size-win.size*win.scale).max(Vector2.ZERO)
+	var key:String=bounds.get_meta("heading")
+	win.position=Vector2(window_positions.get(key,room*0.5)).clamp(Vector2.ZERO,room).round()
+
+func _drag_title(handle:Control,win:Control):
+	handle.mouse_filter=Control.MOUSE_FILTER_STOP
+	handle.mouse_default_cursor_shape=Control.CURSOR_MOVE
+	handle.tooltip_text="Drag to move"
+	handle.gui_input.connect(func(event:InputEvent):
+		if event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
+			var bounds:Control=win.get_parent()
+			var room:Vector2=(bounds.size-win.size*win.scale).max(Vector2.ZERO)
+			win.position=(win.position+event.relative*win.scale).clamp(Vector2.ZERO,room)
+			window_positions[bounds.get_meta("heading")]=win.position)
+
+func _open_modal(heading: String, width := 440, dismissible := true) -> VBoxContainer:
+	_begin_window(heading)
+	var window:=PanelContainer.new()
+	window.name="Report"
+	window.add_theme_stylebox_override("panel",UI.box(Color("#14252d"),Color("#05141c"),1,0,12,12))
+	modal.add_child(window)
+	var stack:=UI.column(window,8)
+	var header:=UI.row(stack,3)
+	var label:=UI.label("  "+heading,19,Color("#edf6f6"))
+	label.add_theme_stylebox_override("normal",UI.box(Color("#20495a"),UI.BORDER,0,0))
+	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	label.clip_text=true
+	header.add_child(label)
+	_drag_title(label,window)
+	if dismissible:header.add_child(UI.button("X",_dismiss_window))
+	var scroll:=ScrollContainer.new()
+	scroll.name="Contents"
+	stack.add_child(scroll)
+	modal_body=UI.column(scroll,9)
+	modal_body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	modal_body.custom_minimum_size.x=width
+	var body:=modal_body
+	var bounds:=modal
+	var fit:=func():
+		if not is_instance_valid(window) or not window.is_inside_tree():return
+		var desired:=body.get_combined_minimum_size()
+		scroll.custom_minimum_size=Vector2(minf(desired.x+20,maxf(bounds.size.x-42,100)),minf(desired.y+2,maxf(bounds.size.y-94,80)))
+		window.reset_size()
+		_fit_window(window)
+	bounds.resized.connect(fit)
+	body.minimum_size_changed.connect(fit)
+	window.resized.connect(_fit_window.bind(window))
+	fit.call_deferred()
+	return body
 
 func _close_modal() -> void:
+	for previous in window_stack:
+		previous[0].hide()
+		previous[0].queue_free()
+	window_stack.clear()
 	if is_instance_valid(modal):
 		modal.hide()
 		modal.queue_free()
@@ -733,6 +790,10 @@ func _prepare_city_view() -> void:
 	reference.hide()
 	engine.advance(0,0) # establish the live holiday state before the first render
 	stats = engine.snapshot()
+	alerts.clear()
+	recent_alerts.clear()
+	alert_seconds=0
+	previous_news=stats.headlines
 	_refresh_catalogue(false)
 	map.map_size = stats.size
 	_turn(0)
@@ -784,6 +845,9 @@ func _enter_city() -> void:
 	autosave_elapsed = 0.0
 	_set_tool(QUERY)
 	_set_speed(1)
+	_collect_alerts()
+	if stats.missing_funds>0 and alerts.is_empty():
+		_queue_alert("Missing public funds: $%s. Review police funding and courts under Law / Bank."%_comma(stats.missing_funds),true)
 	_apply_sky()
 	_refresh_hud(true)
 
@@ -806,6 +870,7 @@ func _back_to_title() -> void:
 
 func _open_pause_menu() -> void:
 	var content := _open_modal("City menu")
+	content.add_child(UI.button("City alerts  ·  N",_alert_log))
 	content.add_child(UI.button("Resume", _close_modal))
 	content.add_child(UI.button("Budget", _open_budget))
 	content.add_child(UI.button("The City Times",_city_times))
@@ -1031,11 +1096,15 @@ func _refresh_catalogue(announce: bool) -> void:
 		if build_panel.visible and build_buttons.has(id):
 			_build_button_status(build_buttons[id], row)
 	if not unlocked.is_empty():
-		_notice("Now available · " + ", ".join(unlocked))
+		var message:="Now available · " + ", ".join(unlocked)
+		_notice(message)
+		_queue_alert(message,true)
 
 
 func _build_button_status(button: Button, item: Dictionary) -> void:
 	button.tooltip_text = "%s · %d × %d · $%s" % [item.name,item.size,item.size,_comma(item.cost)]
+	if item.get("fixed_upkeep",0)>0:
+		button.tooltip_text+=" · $%s/month even if idle"%_comma(item.fixed_upkeep)
 	if item.has("tech"):
 		button.tooltip_text+=" · Tech %.1f%%"%item.tech
 	if not item.unlocked and not str(item.reason).is_empty():
@@ -1147,6 +1216,7 @@ func _process(delta: float) -> void:
 		if show_fps or active:_sample_fps()
 	if renderer_switching or loading_city or not active:
 		return
+	_show_alerts(delta)
 	weather_layer.holiday_tick(delta)
 	_update_rain_fade()
 	if not dialog_open and not is_instance_valid(modal):
@@ -1202,6 +1272,7 @@ func _process(delta: float) -> void:
 	if not dialog_open and not is_instance_valid(modal):
 		tick_accumulator += delta * SPEEDS[speed]
 		if speed > 0 and not stats.ended:
+			map.work_time += delta * 1000.0
 			autosave_elapsed += delta
 			if autosave_elapsed >= AUTO_SAVE_SECONDS:
 				autosave_elapsed = 0.0
@@ -1223,9 +1294,7 @@ func _process(delta: float) -> void:
 			_refresh_catalogue(true)
 			if current_tool==PARK and park_start != INVALID_TILE and map.hover != INVALID_TILE:
 				map.can_place = engine.park_check(park_start, map.hover).is_empty()
-			var messages: PackedStringArray = engine.take_messages()
-			if not messages.is_empty():
-				_notice(messages[-1])
+			_collect_alerts()
 		map.update_view()
 	refresh_accumulator += delta
 	if refresh_accumulator >= 0.65:
@@ -1334,7 +1403,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				park_start=INVALID_TILE
 				map.zone_start=INVALID_TILE
 			elif is_instance_valid(modal):
-				_close_modal()
+				_dismiss_window()
 			elif build_panel.visible:
 				build_panel.hide()
 			elif current_tool!=QUERY:
@@ -1357,6 +1426,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					return
 				reference.toggle()
 				_notice("Original sprite comparison · V to return to 3D" if reference.visible else "3D camera")
+			KEY_N: _alert_log()
 			KEY_L: _analysis_layer((analysis_layer+1)%7)
 			KEY_O: map.projection()
 			KEY_HOME: map.center_world()
@@ -1401,6 +1471,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				pan_held = event.shift_pressed
 			MOUSE_BUTTON_LEFT:
 				drag_tile = map.tile_under_pointer()
+				if current_tool==QUERY and event.double_click and _market_at(drag_tile):
+					get_viewport().set_input_as_handled()
+					return
 				if current_tool in [1,7,9,11,60,61,BULLDOZE,FLOOD] and _valid_tile(drag_tile):
 					build_drag=true
 					route_origin=drag_tile
@@ -1552,6 +1625,88 @@ func _use_tool(tile: Vector2i, id: int, quiet := false) -> void:
 		_notice(error)
 
 
+# Independent of the status line, which hover help and simulation ticks replace.
+var alerts:Array[String]=[]
+var recent_alerts:Array[String]=[]
+var previous_news:=PackedStringArray()
+var banner:PanelContainer
+var banner_text:Label
+var alert_seconds:=0.0
+
+func _queue_alert(message:String,urgent:=false):
+	if message.is_empty() or alerts.has(message):return
+	recent_alerts.push_front(message)
+	if recent_alerts.size()>64:recent_alerts.pop_back()
+	if urgent:
+		alerts.push_front(message)
+		alert_seconds=0
+	else:alerts.append(message)
+	if alerts.size()>32:alerts.pop_back()
+
+func _collect_alerts():
+	var scandal:=false
+	var outbreak:=false
+	for message in engine.take_messages():
+		scandal=scandal or message.begins_with("Corruption scandal")
+		outbreak=outbreak or message.begins_with("Pollution outbreak")
+		_queue_alert(message,true)
+	# News is newest first, capped at 48. Match the previous prefix even
+	# after rollover or when identical event text occurs in successive issues.
+	var lines:PackedStringArray=stats.headlines
+	if lines==previous_news:return
+	var added:=lines.size()
+	for i in lines.size():
+		if lines.slice(i)==previous_news.slice(0,lines.size()-i):
+			added=i
+			break
+	for i in range(added-1,-1,-1):
+		var line:=lines[i]
+		if line.begins_with("Year "):continue
+		if scandal and line.begins_with("Corruption scandal"):continue
+		if outbreak and line.to_lower().contains("zombie"):continue
+		_queue_alert(line,line.begins_with("Corruption") or line.begins_with("Election "))
+	previous_news=lines
+
+func _dismiss_alert():
+	if not alerts.is_empty():alerts.pop_front()
+	alert_seconds=0
+	if is_instance_valid(banner):banner.hide()
+
+func _show_alerts(delta:float):
+	if not is_instance_valid(banner):
+		banner=PanelContainer.new()
+		banner.name="CityAlerts"
+		banner.add_theme_stylebox_override("panel",UI.box(Color("#122630fa"),Color("#cfad68"),1,3,12,8))
+		hud.add_child(banner)
+		var row:=UI.row(banner,10)
+		banner_text=UI.label("",16,Color("#ffe0a1"))
+		banner_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		banner_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		banner_text.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		row.add_child(banner_text)
+		row.add_child(UI.button("Review",_alert_log))
+		row.add_child(UI.button("×",_dismiss_alert))
+	if alerts.is_empty() or is_instance_valid(modal) or map.fly:
+		banner.hide()
+		return
+	if alert_seconds<=0:
+		alert_seconds=8.0
+		banner_text.text=alerts[0]
+	var width:=clampf(hud.size.x-430,300,610)
+	banner.size=Vector2(width,0)
+	banner.position=Vector2((hud.size.x-width)*0.5,10)
+	banner.show()
+	alert_seconds-=delta
+	if alert_seconds<=0:_dismiss_alert()
+
+func _alert_log():
+	var body:=_open_modal("City alerts",540)
+	var links:=UI.row(body)
+	links.add_child(UI.button("Law / Bank",_open_budget.bind(3)))
+	links.add_child(UI.button("City Times",_city_times))
+	if recent_alerts.is_empty():_wrapped(body,"No alerts in this session.",520)
+	for line in recent_alerts:_wrapped(body,line,520,UI.TEXT)
+
 func _notice(text: String) -> void:
 	if is_instance_valid(news):
 		news.text = text
@@ -1622,6 +1777,15 @@ func _refresh_inspector() -> void:
 		lines=PackedStringArray([str(data.name),"Location\t%d, %d"%[data.anchor.x,data.anchor.y],"Pollution\t%d"%data.pollution,"Altitude\t%s"%data.get("altitude","—")])
 		if data.has("status"): lines.append(data.status)
 		if data.has("residents"): lines.append("Residents\t%s / %s"%[data.residents,data.capacity])
+	if data.has("completion"):
+		var gauge:=ProgressBar.new()
+		gauge.name="Construction"
+		gauge.max_value=data.labor_goal
+		gauge.value=data.labor_used
+		gauge.custom_minimum_size.y=22
+		inspector.add_child(gauge)
+		var progress:="Complete" if data.completion>=100 else ("Building" if data.building_now else "Construction")
+		inspector.add_child(UI.label("%s  ·  %d / %d labor"%[progress,data.labor_used,data.labor_goal],13))
 	for entry in lines:
 		var parts:=entry.split("\t")
 		var row:=UI.row(inspector,3)
@@ -2016,30 +2180,56 @@ func _icon_input(event:InputEvent,id:int):
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
 		_open_help(TOPICS[id])
 
+func _market_at(tile:Vector2i)->bool:
+	if not _valid_tile(tile):return false
+	var hit:Dictionary=engine.inspect_tile(tile)
+	if hit.get("id",-1)!=6:return false
+	_select(hit.anchor)
+	_open_market_trade(hit.anchor)
+	return true
+
 func _open_market_trade(tile: Vector2i):
 	var data:Dictionary=engine.inspect_tile(tile)
 	if data.get("id",-1)!=6:return
-	var content:=_open_modal("Market trade",440)
-	var table:=GridContainer.new()
-	table.columns=3
-	table.add_theme_constant_override("h_separation",18)
-	table.add_theme_constant_override("v_separation",6)
-	content.add_child(table)
-	for name in ["Commodity","Buy","Sell"]:table.add_child(UI.label(name,16,UI.ACCENT))
-	var changes:Dictionary={}
+	tile=data.anchor
+	# Bind the direction to the market's real take/give rules, including any
+	# additional commodities supported by the native simulation.
+	var goods:Dictionary={}
 	for good in data.stock:
-		if not good.has("buy"):continue
-		table.add_child(UI.label(good.name,15))
-		var buy:=_trade_check(table,good.buy)
-		var sell:=_trade_check(table,good.sell)
-		changes[good.id]=[buy,sell]
-	content.add_child(UI.button("Apply",func():
+		if good.has("buy"):goods[good.id]=good
+	var order:=[1,0,2,4,3,5,6,9]
+	for key in goods:
+		if key not in order:order.append(key)
+	var height:=137+goods.size()*39
+	civic.frame("Market  (%d, %d)"%[tile.x,tile.y],412,height,true)
+	civic.label("Product",18,48,165,44,18)
+	for i in 2:
+		var col:=civic.label(["Receive\nlocally","Supply\nlocally"][i],178+i*110,46,110,46,17)
+		col.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var changes:Dictionary={}
+	var y:=96
+	for id in order:
+		if not goods.has(id):continue
+		var good:Dictionary=goods[id]
+		civic.label(good.name,18,y,160,32,17)
+		var toggles:=[]
+		for i in 2:
+			var box:=_trade_check(civic.panel,good.buy if i==0 else good.sell)
+			box.get_parent().position=Vector2(217+i*110,y)
+			box.get_parent().size=Vector2(32,32)
+			box.name=("Receive" if i==0 else "Supply")+str(id)
+			box.tooltip_text=("%s %s locally\nStock %d / %d"%["Receive" if i==0 else "Supply",good.name,good.amount,good.capacity])
+			toggles.append(box)
+		changes[id]=toggles
+		y+=39
+	civic.button("Cancel",18,y,116,32,_close_modal)
+	civic.button("Apply",180,y,210,32,func():
 		for id in changes:
 			engine.market_trade(tile,id,true,changes[id][0].button_pressed)
 			engine.market_trade(tile,id,false,changes[id][1].button_pressed)
 		_close_modal()
-		_refresh_inspector()))
-	content.add_child(UI.button("Go to market",_focus_advice.bind(tile)))
+		_refresh_inspector()
+		_notice("Market trading rules saved"))
 
 func _begin_property_zone(type:int):
 	district_type=type
@@ -2145,8 +2335,18 @@ func _city_times():
 	actions.add_child(UI.button("Past issues",_paper_archive))
 
 func _paper_archive():
-	var content:=_open_modal("The City Times archive",580)
+	civic.frame("The City Times archive",700,540,true)
+	var scroll:=ScrollContainer.new()
+	scroll.name="Issues"
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	_place(civic.panel,scroll,Rect2(20,54,660,420))
+	var list:=UI.column(scroll,9)
+	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var lines:PackedStringArray=engine.snapshot().headlines
-	if lines.is_empty():_wrapped(content,"The first issue arrives at the monthly review.",560)
-	for line in lines:_wrapped(content,line,560)
-	content.add_child(UI.button("Back to newspaper",_city_times))
+	if lines.is_empty():_wrapped(list,"The first issue arrives at the monthly review.",610)
+	for line in lines:
+		var monthly:=line.begins_with("Year ")
+		if monthly and list.get_child_count()>0:list.add_child(HSeparator.new())
+		var item:=_wrapped(list,line,610,Color("#f1cc78") if monthly else Color("#e1eeec"))
+		item.add_theme_font_size_override("font_size",17)
+	civic.button("Back to newspaper",210,488,280,36,_dismiss_window if not window_stack.is_empty() else _city_times)

@@ -52,13 +52,14 @@ func run():
 	m.darkness=0.92
 	m.advance_atmosphere(0,true)
 	winter._update_lights(m)
-	assert(winter.lamps.size()>0 and winter.lamps.size()<=12 and winter.lamps[0].visible)
-	assert(winter.glow_nodes.size()>0 and winter.glow_nodes[0].visible)
+	assert(winter.light_count>0 and winter.light_map!=null)
+	assert(winter.halos.visible and winter.halos.multimesh.instance_count==winter.glow_points.size())
+	assert(m.models.mat.get_shader_parameter("lamp_strength")>0.9)
 	assert(m.models.mat.get_shader_parameter("holiday_glow")>0.9)
 	m.darkness=0.0
 	m.advance_atmosphere(0,true)
 	winter._update_lights(m)
-	assert(not winter.lamps[0].visible)
+	assert(not winter.halos.visible and m.models.mat.get_shader_parameter("lamp_strength")==0.0)
 	var fog:float=m.env.fog_density
 	var ink:Color=m.env.fog_light_color
 	var old_projection:int=m.camera.projection

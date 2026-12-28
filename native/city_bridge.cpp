@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "lincity/facility_upkeep.hpp"
 #include "binding.hpp"
 #include "lincity-ng/Mps.hpp"
 #include "lincity/init_game.hpp"
@@ -457,6 +458,7 @@ public:
             entry["receives"]=receives;
             entry["supplies"]=supplies;
             entry["cost"] = group->getCosts(*world);
+            entry["fixed_upkeep"] = facilityUpkeep(group->group)*NUMOF_DAYS_IN_MONTH;
             entry["tech"] = group->tech * 100.0 / MAX_TECH_LEVEL;
             Message::ptr reason;
             entry["unlocked"] = group->can_build(*world, reason);
@@ -557,7 +559,20 @@ public:
 
     PackedStringArray take_messages() {
         PackedStringArray result;
-        if (world) for (int i = 0; i < 32; ++i) {
+        if (!world) return result;
+        auto& civic = world->civic;
+        // The SDL front end consumes these two flags separately from popMessage.
+        if (civic.corruptionNoticePending) {
+            civic.corruptionNoticePending = false;
+            if (civic.missingFunds > 0)
+                result.append(gd("Corruption scandal: $" + std::to_string(civic.missingFunds)
+                    + " missing. Fund police at 60% or more, supply stations and build a courthouse."));
+        }
+        if (civic.zombieNoticePending) {
+            civic.zombieNoticePending = false;
+            result.append(gd("Pollution outbreak: zombies reported. Support the police response and reduce pollution."));
+        }
+        for (int i = 0; i < 32; ++i) {
             auto message = world->popMessage();
             if (!message) break;
             result.append(message_text(std::move(message)));
@@ -658,6 +673,13 @@ public:
         d["served_homes"] = int(t.servedHomes.size());
         d["shopping_trips"] = std::accumulate(t.shoppingTrips.begin(),t.shoppingTrips.end(),0);
         d["fare_revenue"] = t.faresMonth;
+        const auto upkeep = [&](int group) {
+            return int(world->stats.groupCount[group])*facilityUpkeep(group)*NUMOF_DAYS_IN_MONTH;
+        };
+        d["stop_upkeep"] = upkeep(GROUP_BUS_STOP);
+        d["terminal_upkeep"] = upkeep(GROUP_BUS_TERMINAL);
+        d["station_upkeep"] = upkeep(GROUP_RAIL_STATION)+upkeep(GROUP_METRO_STATION)+upkeep(GROUP_ELEVATED_STATION);
+        d["freight_upkeep"] = upkeep(GROUP_WAREHOUSE)+upkeep(GROUP_LARGE_WAREHOUSE)+upkeep(GROUP_DELIVERY_HUB);
         PackedInt32Array unstaffed, facilities;
         for (int i=0;i<4;++i) unstaffed.append(t.unstaffed[i]);
         facilities.append(world->stats.groupCount[GROUP_SCHOOL]+world->stats.groupCount[GROUP_UNIVERSITY]);
@@ -744,6 +766,13 @@ public:
         }
         if (const auto* industry = dynamic_cast<const RiverIndustry*>(c))
             d["status"] = gd(industry->status());
+        const auto* monument = dynamic_cast<const Monument*>(c);
+        if (monument) {
+            d["completion"] = monument->completion;
+            d["labor_used"] = monument->labor_consumed;
+            d["labor_goal"] = BUILD_MONUMENT_LABOR;
+            d["building_now"] = monument->building_now && monument->completion < 100;
+        }
         if (const auto* rocket = dynamic_cast<const RocketPad*>(c))
             d["rocket_ready"] = rocket->stage == RocketPad::AWAITING;
         d["property"]=world->evolution.propertyPrice(point(tile));
@@ -765,6 +794,11 @@ public:
                 int need=(c->commodityMaxCons[k]+99)/100, out=(c->commodityMaxProd[k]+99)/100;
                 int cap=group->commodityRuleCount[k].maxload;
                 auto name=Construction::getStuffName(static_cast<Commodity>(k));
+                if(monument && k==STUFF_LABOR) {
+                    if(monument->completion<100 && c->commodityCount[k]<=MONUMENT_GET_LABOR && !monument->building_now)
+                        notes.append("Waiting for labor");
+                    continue;
+                }
                 if(need>0&&c->commodityCount[k]<need) notes.append(gd(std::string("Needs ")+name));
                 else if(out>0&&cap>0&&c->commodityCount[k]>cap-out) notes.append(gd(std::string(name)+" output backed up"));
             }
@@ -852,6 +886,20 @@ public:
                 }
                 if(kind==GROUP_AMUSEMENT_PARK && c->point==p)
                     mask=static_cast<const CityBusiness*>(c)->operating?1:0;
+                if(kind==GROUP_MONUMENT) {
+                    const auto* monument=static_cast<const Monument*>(c);
+                    mask=std::clamp(monument->completion,0,100)/20;
+                    if(monument->building_now && mask<5) flags|=64;
+                }
+                if(kind==GROUP_ROCKET) mask=static_cast<const RocketPad*>(c)->stage;
+                if(kind==GROUP_OREMINE) {
+                    const auto* mine=static_cast<const Oremine*>(c);
+                    if(mine->working_days || mine->busy) flags|=64;
+                }
+                if(kind==GROUP_COALMINE) {
+                    const auto* mine=static_cast<const Coalmine*>(c);
+                    if(mine->working_days || mine->busy) flags|=64;
+                }
                 if(kind==GROUP_TIP) mask=std::clamp(static_cast<const Tip*>(c)->total_waste*3/MAX_WASTE_AT_TIP,0,2);
                 if(t->is_transport() && (x+y)%4==0 &&
                     TrafficEra::motorVehicle(world->tech_level,MAX_TECH_LEVEL,0)) {
@@ -1264,6 +1312,14 @@ public:
             -1LL*r.export_tax.stat-r.transit_fares.stat,-1LL*r.service_revenue.stat-r.bank_interest.stat-r.recovered_funds.stat,
             e.unemployment.stat,e.transport.stat,e.import.stat,others,revenue-e.unemployment.stat-e.transport.stat-e.import.stat-others}) cash.append(v);
         out["cash"] = cash;
+        const auto& ledger = world->civic;
+        out["has_month"] = ledger.hasMonthlyHistory;
+        out["receipts"] = ledger.lastMonth.revenue;
+        out["expenses"] = ledger.lastMonth.operating;
+        out["mtd_receipts"] = ledger.monthToDate.revenue;
+        out["mtd_expenses"] = ledger.monthToDate.operating;
+        out["balance"] = world->total_money;
+        out["outstanding"] = ledger.missingFunds;
         Array costs;
         for (long long v : std::array<long long,11>{world->total_time/NUMOF_DAYS_IN_YEAR-1,e.interest.stat,0LL+e.school.stat+e.church.stat,e.university.stat,e.deaths.stat,e.windmill.stat,e.health.stat,e.rockets.stat,0LL+e.firestation.stat+e.police.stat+e.courts.stat,e.cricket.stat,e.recycle.stat}) costs.append(v);
         out["costs"] = costs;

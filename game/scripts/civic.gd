@@ -11,31 +11,28 @@ var data:Dictionary
 var selection:=0
 
 func frame(title:String,w:int,h:int,green:=false):
-	game._close_modal()
+	game._begin_window(title)
 	data=game.engine.snapshot()
-	game.modal=ColorRect.new()
-	game.modal.color=Color.TRANSPARENT
-	game.modal.theme=game.overlay_theme
-	game.hud.add_child(game.modal)
-	game.modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel=Panel.new()
 	panel.add_theme_stylebox_override("panel",UI.box(Color("#14252d"),Color("#05141c"),1,0))
 	game.modal.add_child(panel)
 	panel.size=Vector2(w,h)
+	var target:=panel
+	var bounds:Control=game.modal
 	var fit:=func():
-		if not is_instance_valid(panel):return
-		var size:Vector2=game.modal.size
+		if not is_instance_valid(target):return
+		var size:Vector2=bounds.size
 		var factor:=minf(1.0,minf((size.x-12)/w,(size.y-12)/h))
-		panel.scale=Vector2.ONE*factor
-		panel.position=(size-Vector2(w,h)*factor)*0.5
+		target.scale=Vector2.ONE*factor
+		game._fit_window(target)
 	game.modal.resized.connect(fit)
 	fit.call()
 	var cap:=ColorRect.new()
 	cap.color=Color("#27443e") if green else Color("#1b465a")
-	cap.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	game._drag_title(cap,panel)
 	game._place(panel,cap,Rect2(12,12,w-44,30))
 	label(title,12,12,w-44,30,20)
-	button("X",w-32,12,24,30,game._close_modal)
+	button("X",w-32,12,24,30,game._dismiss_window)
 
 func label(value:String,x:float,y:float,w:float,h:float,pt:=17,color:=Color("#e8efef"),wrap:=false)->Label:
 	var l:=UI.label(value,pt,color)
@@ -263,6 +260,10 @@ func transit():
 	button(["Normal city view","Show all transit","Underground track view","Elevated track view"][game.map.layer],40,370,720,36,func():game.map.layer=(game.map.layer+1)%4;game.map.mark_dirty();transit())
 	button("Refresh service report",35,418,340,36,transit)
 	button("Close report",425,418,340,36,game._close_modal)
+	var total:int=s.stop_upkeep+s.terminal_upkeep+s.station_upkeep+s.freight_upkeep
+	label("FIXED UPKEEP PER MONTH     $%s"%game._comma(total),26,469,744,28,18,GOLD)
+	label("Bus stops $%s    ·    Terminals $%s    ·    Rail / metro $%s    ·    Freight $%s"%[game._comma(s.stop_upkeep),game._comma(s.terminal_upkeep),game._comma(s.station_upkeep),game._comma(s.freight_upkeep)],26,500,744,48,16,Color.WHITE,true)
+	label("Facilities cost money even while idle. This estimate excludes roads, track and other transport costs.",26,552,744,50,16,FAINT,true)
 
 func property():
 	frame("Property and redevelopment",660,503,true)
@@ -299,7 +300,7 @@ func advisors():
 	label("Select a department for its report, map locations and five-year proposal.",12,478,776,30,16,FAINT)
 	button("All advice",69,518,144,36,game._all_advice)
 	button("City plan",328,518,144,36,hall.bind(2))
-	button("Back",587,518,144,36,hall.bind(0))
+	button("Back",587,518,144,36,game._dismiss_window if not game.window_stack.is_empty() else hall.bind(0))
 
 func map_overlays():
 	frame("Map overlays",660,480,true)

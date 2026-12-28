@@ -40,6 +40,9 @@ uniform sampler2D brick_texture : repeat_enable, filter_linear_mipmap;
 uniform sampler2D cobbles_texture : repeat_enable, filter_linear_mipmap;
 uniform sampler2D wood_texture : repeat_enable, filter_linear_mipmap;
 uniform sampler2D redroof_texture : repeat_enable, filter_linear_mipmap;
+uniform sampler2D lamp_field : repeat_disable, filter_linear;
+uniform float lamp_extent = 1.0;
+uniform float lamp_strength = 0.0;
 uniform float dusk = 0.0;
 uniform float holiday_glow = 0.0;
 uniform float wetness = 0.0;
@@ -180,6 +183,12 @@ void fragment(){
 
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
 	ALBEDO=OUTPUT_IS_SRGB ? tint : srgb_to_linear(tint);
+	if(lamp_strength>0.001 && wp.y<2.1){
+		vec3 lamps=texture(lamp_field,(wp.xz+vec2(0.5))/lamp_extent).rgb;
+		float falloff=1.0-smoothstep(0.42,2.1,wp.y);
+		vec3 lit=tint*lamps*lamp_strength*falloff*0.72;
+		EMISSION=OUTPUT_IS_SRGB ? lit : srgb_to_linear(lit);
+	}
 	if(pigment.a>0.96 && pigment.a<0.995){
 		float twinkle=0.88+0.12*sin(TIME*2.7+wp.x*4.2+wp.z*3.1);
 		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.32+holiday_glow*2.65)*twinkle;
@@ -379,10 +388,138 @@ func tower(x:float,z:float,clock:bool):
 	roof(x,z,h+0.04,0.22,0.22,0.24,SLATE,0)
 	round_part(x,z,h+0.28,0.012,0,0.058,GOLD)
 
+# Cross-domed stone church. The four arms meet under a faceted drum with
+# recessed lancets. The sanctuary has a polygonal apse opposite the porch.
+func georgian_church():
+	const ASHLAR:=0xd6b48e
+	const TRIM:=0xad805b
+	const TILE:=0x71443b
+	box(0,0,0.04,0.72,0.60,0.049,TRIM)
+	round_part(0,-0.26,0.065,0.162,0.162,0.297,ASHLAR,10)
+	round_part(0,-0.26,0.361,0.184,0.01,0.124,TILE,10)
+	for i in 4:
+		painting=Transform3D(Basis(Vector3.UP,i*PI/2),Vector3.ZERO)
+		var end:=0.318 if i%2 else 0.34
+		box(0,end/2,0.08,0.321,end,0.33,ASHLAR)
+		box(0,end/2,0.387,0.34,end+0.02,0.022,TRIM)
+		# Gables stand above the lower aisle roofs.
+		var a:=Vector3(-0.161,0.408,end)
+		var b:=Vector3(0.161,0.408,end)
+		var apex:=Vector3(0,0.563,end)
+		face(a,b,apex,apex,ASHLAR)
+		if i==0:
+			box(0,end,0.098,0.148,0.076,0.182,TRIM)
+			box(0,end+0.041,0.098,0.105,0.01,0.153,OAK)
+			roof(0,end+0.01,0.284,0.20,0.129,0.066,TILE,0.65)
+		elif i!=2:
+			for j in [-1,0,1]:
+				box(j*0.078,end,0.167,0.047,0.018,0.154,TRIM)
+				box(j*0.078,end+0.011,0.184,0.024,0.007,0.13,GLASS)
+		box(0,end+0.004,0.354,0.022,0.016,0.114,TRIM)
+		box(0,end+0.005,0.413,0.085,0.016,0.018,TRIM)
+		box(0.213,0.218,0.085,0.11,0.126,0.208,ASHLAR)
+		roof(0.213,0.218,0.293,0.141,0.16,0.084,TILE)
+		painting=painting*Transform3D(Basis(Vector3.UP,PI/2),Vector3(0,0,end/2))
+		roof(0,0,0.416,end+0.039,0.364,0.169,TILE,1.0)
+	painting=Transform3D.IDENTITY
+	round_part(0,0,0.444,0.182,0.182,0.137,TRIM,12)
+	round_part(0,0,0.58,0.16,0.16,0.244,ASHLAR,12)
+	for i in 12:
+		painting=Transform3D(Basis(Vector3.UP,(i+0.5)*TAU/12),Vector3.ZERO)
+		box(0,0.156,0.605,0.048,0.013,0.18,TRIM)
+		box(0,0.165,0.62,0.026,0.008,0.15,GLASS)
+		rod(Vector3(-0.042,0.814,0.159),Vector3(0,1.062,0),0.008,TRIM)
+	painting=Transform3D.IDENTITY
+	round_part(0,0,0.8,0.17,0.176,0.024,TRIM,12)
+	round_part(0,0,0.824,0.201,0.01,0.245,TILE,12)
+	box(0,0,1.052,0.015,0.015,0.131,GOLD)
+	box(0,0,1.124,0.09,0.015,0.015,GOLD)
+
+func workshop(id:int):
+	if id==29:
+		# Bottle kiln, open firebox, amphorae and a glazed ware drying bench.
+		shed(-0.223,-0.152,0.035,0.385,0.48,0.248,STONE,TERRACOTTA)
+		round_part(0.21,-0.135,0.034,0.195,0.18,0.223,0xb16c50,14)
+		round_part(0.21,-0.135,0.257,0.185,0.071,0.203,0xb16c50,14)
+		round_part(0.21,-0.135,0.46,0.077,0.081,0.051,TERRACOTTA,14)
+		round_part(0.21,-0.135,0.511,0.053,0.053,0.004,0x302628)
+		for h in [0.101,0.207]:round_part(0.21,-0.135,h,0.20,0.20,0.014,0x523e31,14)
+		box(0.21,0.052,0.037,0.119,0.036,0.119,0x402c28)
+		box(0.21,0.073,0.043,0.076,0.009,0.064,0xff735d)
+		box(-0.21,0.255,0.035,0.42,0.213,0.067,OAK)
+		for j in 8:
+			var x:float=-0.367+(j%4)*0.103+(0.54 if j>=4 else 0.0)
+			var y:=0.102 if j<4 else 0.035
+			var clay:int=[COPPER,IVORY,TERRACOTTA,0x4a7893][j%4] if j<4 else TERRACOTTA
+			var r:float=0.04 if j<4 else 0.062
+			var z:=0.25 if j<4 else 0.27+(j%2)*0.103
+			if j>=4:x-=0.11
+			round_part(x,z,y,r*0.55,r,r*1.25,clay)
+			round_part(x,z,y+r*1.25,r,r*0.43,r*0.8,clay)
+			round_part(x,z,y+r*2.05,r*0.43,r*0.53,r*0.48,clay)
+	else:
+		# Blacksmith's open-sided forge, chimney, anvil, water and stock bars.
+		shed(-0.19,-0.175,0.035,0.451,0.406,0.232,0x92583b,SLATE)
+		for x in [-0.39,0.018]:box(x,0.31,0.035,0.031,0.031,0.23,OAK)
+		roof(-0.185,0.18,0.264,0.516,0.371,0.097,SLATE,0.98)
+		box(0.249,-0.121,0.036,0.254,0.305,0.25,0xb16a4c)
+		roof(0.249,-0.121,0.286,0.30,0.35,0.128,0x454548,0.48)
+		box(0.25,-0.126,0.356,0.115,0.129,0.29,0xb16a4c)
+		box(0.25,-0.126,0.628,0.144,0.154,0.035,SLATE)
+		box(0.25,0.039,0.066,0.177,0.027,0.142,0x32282c)
+		box(0.25,0.055,0.08,0.132,0.016,0.08,0xff735d)
+		box(0.25,0.063,0.08,0.079,0.017,0.048,0xffdc86)
+		round_part(0.134,0.266,0.036,0.079,0.07,0.087,OAK)
+		for j in 3:box(0.134,0.266,0.123+0.029*j,[0.13,0.069,0.199][j],0.082,0.03,0x343942)
+		round_part(0.351,0.307,0.034,0.078,0.092,0.103,OAK)
+		round_part(0.351,0.307,0.137,0.077,0.077,0.006,0x3c66a5)
+		for j in 5:box(-0.21,0.09+0.037*j,0.046,0.269,0.027,0.032,0x414954)
+
+func mine(id:int):
+	var ore:int={8:0x39383e,15:0xa95439,97:0xdaac45}[id]
+	# Terraces rise outwards from a dark pit floor. Do not stack solid
+	# platforms across the centre, which produced a stepped pyramid.
+	for ring in 4:
+		var r:=0.086+ring*0.059
+		var y:=0.034+ring*0.022
+		for i in 12:
+			var a:=i*TAU/12
+			var b:=(i+1)*TAU/12
+			var v:=Vector3(cos(a),0,sin(a))
+			var w:=Vector3(cos(b),0,sin(b))
+			var center:=Vector3(0.136,y,0.107)
+			var c:int=[0x564337,0x806353,0x987760,0xbf9974][ring]
+			face(center+v*r,center+w*r,center+w*r+Vector3.UP*0.022,center+v*r+Vector3.UP*0.022,c)
+			center.y+=0.022
+			face(center+v*r,center+w*r,center+w*(r+0.06),center+v*(r+0.06),c)
+			if ring==3:face(center+v*0.326,center+w*0.326,center+w*0.326-Vector3.UP*0.09,center+v*0.326-Vector3.UP*0.09,c)
+	round_part(0.136,0.107,0.034,0.087,0.087,0.003,0x392e26,12)
+	shed(-0.257,-0.30,0.035,0.342,0.272,0.159,STONE,SLATE)
+	var height:=0.50 if id==15 else (0.66 if id==8 else 0.387)
+	for t in [-1,1]:
+		var top:=Vector3(-0.258,height,0.078+t*0.073)
+		for edge in [-1,1]:rod(Vector3(-0.276+edge*0.119,0.034,0.078+t*0.096),top,0.027,0x474849)
+		rod(top,Vector3(0.171,0.169,0.11+t*0.039),0.015,0x474849)
+		box(-0.258,0.078+t*0.084,height-0.034,0.161,0.017,0.038,GOLD)
+	box(-0.258,0.078,height,0.181,0.222,0.04,ore)
+	box(-0.258,0.078,height+0.04,0.122,0.152,0.073,IVORY)
+	box(-0.258,0.078,height+0.113,0.159,0.193,0.02,SLATE)
+	for i in 6:
+		round_part(-0.371+(i%3)*0.096,0.32+floori(i/3.0)*0.079,0.035,0.068,0.023,0.08+(i%3)*0.03,ore,6)
+	for i in 2:
+		var x:float=0.084+i*0.211
+		box(x,-0.321,0.037,0.177,0.132,0.051,0x383536)
+		box(x+0.05,-0.32,0.088,0.065,0.121,0.074,GOLD)
+		box(x+0.05,-0.32,0.13,0.067,0.124,0.021,GLASS)
+		box(x-0.036,-0.32,0.088,0.109,0.14,0.047,GOLD)
+		round_part(x-0.036,-0.32,0.135,0.059,0.018,0.036,ore)
+
 func landmark(id:int):
 	plot()
 	for i in 4: box(0,0.42-i*0.033,0.04+i*0.017,0.32,0.045,0.018,IVORY)
-	if id in [107,62]:
+	if id==62:
+		georgian_church()
+	elif id==107:
 		block(0,0,0.04,0.66,0.49,2,0.18,STONE)
 		roof(0,0,0.42,0.72,0.54,0.25,SLATE,0.82)
 		tower(0.24,0.19,true)
@@ -408,9 +545,13 @@ func landmark(id:int):
 			box(x,0.29,0.37,0.067,0.063,0.036,IVORY)
 		box(0,0.245,0.4,0.66,0.21,0.04,IVORY)
 		roof(0,0.245,0.44,0.67,0.23,0.12,SLATE,0)
+		if id==110:
+			for j in 3:box(0,-0.056,0.406+j*0.066,0.662-j*0.139,0.471-j*0.101,0.067,COPPER)
+			for x in [-0.36,0.36]:box(x,-0.054,0.045,0.108,0.533,0.443,STONE)
+			return
 		round_part(0,-0.056,0.41,0.216,0.216,0.16,IVORY,16)
-		round_part(0,-0.056,0.57,0.235,0.165,0.119,COPPER if id==110 else SLATE,16)
-		round_part(0,-0.056,0.689,0.165,0,0.073,COPPER if id==110 else SLATE,16)
+		round_part(0,-0.056,0.57,0.235,0.165,0.119,SLATE,16)
+		round_part(0,-0.056,0.689,0.165,0,0.073,SLATE,16)
 		round_part(0,-0.056,0.76,0.018,0,0.09,GOLD)
 
 # The six original residential assets have a small building frontage and
@@ -471,6 +612,9 @@ func classic_home(id:int):
 			roof(x,0.26,0.048+floors*0.113,0.222,0.325,0.074,SLATE,0.94)
 			box(x+0.07,0.22,0.09+floors*0.113,0.027,0.032,0.072,0xa97155)
 			shrub(x,0.432,0.023,0.034,HEDGE)
+			if id==39:
+				box(x,0.434,0.151,0.171,0.053,0.024,IVORY)
+				for side in [-1,1]:box(x+side*0.074,0.444,0.035,0.017,0.018,0.129,OAK)
 
 func housing(id:int):
 	if id in [4,33,36,37,38,39,40]:
@@ -489,8 +633,12 @@ func housing(id:int):
 		round_part(0,0,1.4,0.016,0,0.18,GOLD)
 	elif id in [64,65,66,103,37,40]:
 		var floors:=4 if id==103 else 6
-		block(0,0,0.039,0.609,0.55,floors,0.16,0xb56446 if id==65 else 0xf3d398,true)
+		block(0,0,0.039,0.609,0.55,floors,0.16,0xb56446 if id==65 else (IVORY if id==64 else 0xf3d398),true)
 		box(0,0,0.058+floors*0.16,0.58,0.53,0.033,COPPER)
+		if id==64:
+			for side in [-1,1]:box(0.317*side,0,0.04,0.064,0.227,1.073,0x39698c)
+		if id==66:
+			roof(0,0,1.053,0.705,0.631,0.182,0x3f7766)
 		box(-0.11,0,0.085+floors*0.16,0.21,0.23,0.085,IVORY)
 	elif id in [4,36,38,39]:
 		for pt in [Vector2(-0.206,-0.13),Vector2(0.206,-0.13),Vector2(0.204,0.23)]:
@@ -519,11 +667,22 @@ func transport(id:int,mask:int):
 	var col:=0x6c6156 if rail else (0x66666a if id in [7,46] else 0x52565b)
 	box(0,0,0,1,1,0.035,PATH)
 	box(0,0,0.035,0.73,0.73,0.006,col)
+	if id==61:
+		box(0,0,-0.48,0.237,0.237,0.48,STONE)
+		box(0,0,-0.098,0.772,0.772,0.108,SLATE)
+	elif id==60:
+		for t in [-1,1]:box(0.312*t,0,0.043,0.021,0.616,0.015,GOLD)
+	elif id in [9,48] and not mask:
+		for j in 5:box(0,0.12*j-0.24,0.041,0.58,0.058,0.018,OAK)
+		for t in [-1,1]:box(t*0.166,0,0.059,0.033,0.72,0.028,0x9a9c9b)
+	elif id in [11,47] and not mask:box(0,0,0.041,0.025,0.19,0.002,IVORY)
 	for i in 4:
 		if not (mask & (1<<i)): continue
 		painting=Transform3D(Basis(Vector3.UP,(1-i)*PI/2),Vector3.ZERO)
 		box(0,0.43,0.041,0.73,0.14,0.004,col)
 		if rail:
+			if id==60:box(0.312,0.25,0.049,0.021,0.5,0.014,GOLD)
+			if id==61:box(0,0.414,-0.043,0.772,0.172,0.079,SLATE)
 			for j in 4: box(0,0.12*j+0.06,0.045,0.58,0.058,0.018,OAK)
 			for t in [-1,1]: box(t*0.166,0.25,0.061,0.033,0.5,0.028,0x9a9c9b)
 		elif id in [11,47]:
@@ -666,12 +825,310 @@ func waterfront(id:int,side:int):
 			box(x,z,0.135,0.065,0.014,0.006,OAK)
 	painting=saved
 
+# Industrial silhouettes are built around each site's production equipment.
+func industry(id:int):
+	if id in [94,95,96]:
+		shed(-0.216,-0.137,0.035,0.416,0.538,0.225,IVORY,TERRACOTTA)
+		for i in 3:
+			var x:float=0.075+i*0.145
+			if id==94:
+				for j in 5:shrub(x,-0.33+j*0.108,0.098,0.076,HEDGE)
+				for j in [-0.36,0.16]:box(x,j,0.033,0.02,0.02,0.16,OAK)
+			elif id==95:
+				round_part(x,-0.18,0.034,0.07,0.07,0.335,0x92b3ac,12)
+				round_part(x,-0.18,0.369,0.07,0.015,0.06,IVORY)
+			else:
+				round_part(x,-0.1,0.034,0.073,0.064,0.178,0xb96d39)
+				round_part(x,-0.1,0.212,0.066,0.018,0.17,0xdf9843)
+				rod(Vector3(x,0.376,-0.1),Vector3(x,0.317,0.08),0.027,0xdf9843)
+				round_part(x,0.08,0.035,0.055,0.033,0.284,0xb96d39)
+		for j in 5:
+			var x:=j*0.177-0.35
+			round_part(x,0.294,0.035,0.07,0.07,0.145,OAK)
+			for y in [0.062,0.149]:round_part(x,0.294,y,0.074,0.074,0.014,SLATE)
+	elif id in [74,99,84,10,18]:
+		block(0,-0.29,0.034,0.76,0.25,1,0.205,0xb16c50 if id in [10,18] else IVORY)
+		box(0,-0.29,0.259,0.8,0.29,0.032,SLATE)
+		if id==74:
+			for x in [-0.22,0.22]:
+				round_part(x,0.133,0.035,0.197,0.117,0.37,0xb3b3a8,16)
+				round_part(x,0.133,0.405,0.117,0.139,0.142,IVORY,16)
+				round_part(x,0.133,0.547,0.106,0.107,0.003,SLATE,16)
+		elif id==99:
+			for j in 3:
+				var x:=j*0.26-0.26
+				round_part(x,0.277,0.034,0.122,0.122,0.188,0xbfc6c3,12)
+				round_part(x,0.277,0.222,0.122,0.032,0.048,SLATE,12)
+				round_part(x,0,0.034,0.063,0.063,0.45+j*0.09,0x8d9ca0)
+				for k in 4:round_part(x,0,0.11+k*0.108,0.078,0.078,0.018,GOLD)
+				rod(Vector3(x,0.34,0),Vector3(x,0.23,0.277),0.025,GOLD)
+		else:
+			for i in (2 if id==10 else 1):
+				for k in 6:round_part(-0.30+i*0.18,-0.29,0.291+k*0.083,0.063-k*0.004,0.059-k*0.004,0.083,IVORY if k%2 else TERRACOTTA)
+			if id==18:
+				for x in [-0.21,0.21]:
+					round_part(x,0.123,0.034,0.135,0.183,0.29,0x704237)
+					round_part(x,0.123,0.324,0.183,0.092,0.19,SLATE)
+					round_part(x,0.123,0.514,0.094,0.094,0.089,0x464a53)
+					box(x,0.269,0.075,0.106,0.052,0.092,0xff735d)
+				box(0,0.38,0.036,0.78,0.065,0.019,0xffdc86)
+			elif id==84:
+				shed(0.16,0.044,0.034,0.483,0.32,0.23,COPPER,SLATE)
+				for i in 4:box(-0.32+i*0.215,0.347,0.034,0.191,0.16,0.115,[HEDGE,GOLD,SLATE,COPPER][i])
+			else:
+				for i in 6:
+					round_part(-0.25+i%3*0.24,0.016+floori(i/3.0)*0.228,0.035,0.148,0.025,0.14+(i%2)*0.06,0x373539)
+				rod(Vector3(0.34,0.12,0.37),Vector3(0.34,0.346,-0.25),0.085,0x817d70)
+	elif id==81:
+		shed(-0.183,-0.18,0.034,0.443,0.412,0.225,OAK,0x767735)
+		for x in [0.137,0.244,0.351]:
+			for j in 3:box(x,-0.13,0.034+j*0.042,0.097,0.51,0.033,0xd59451)
+		for i in 4:rod(Vector3(-0.406,0.083,0.18+i*0.076),Vector3(0,0.083,0.18+i*0.076),0.067,OAK)
+		box(0.228,0.299,0.035,0.335,0.113,0.08,SLATE)
+	elif id in [51,71,87]:
+		var bays:=3 if id==71 else (2 if id==51 else 1)
+		for i in bays:
+			var x:float=(i-(bays-1)*0.5)*0.287
+			shed(x,-0.111,0.035,0.254,0.55,0.21,0xc3986a if id==51 else IVORY,COPPER if id==87 else SLATE)
+			box(x,0.192,0.036,0.18,0.029,0.162,0x4e5a60)
+			for j in 4:box(x,0.209,0.061+j*0.034,0.17,0.006,0.008,0x758385)
+		for i in bays+1:box(-0.36+i*0.191,0.31,0.033,0.154,0.111,0.094,0xb17c43)
+		if id==87:
+			box(0.307,0.06,0.076,0.161,0.292,0.126,IVORY)
+			box(0.307,0.227,0.064,0.164,0.117,0.10,COPPER)
+	else:
+		var count:=3 if id in [12,28] else 2
+		for i in count:
+			var z:float=-0.327+i*0.204
+			box(0,z,0.035,0.753,0.202,0.211,0xb16a4c if id==12 else IVORY)
+			roof(0,z,0.246,0.801,0.218,0.069,COPPER if id==72 else SLATE,1.0)
+			for side in [-1,1]:box(0.379*side,z,0.064,0.016,0.119,0.121,GLASS)
+		if id==12:
+			round_part(-0.30,-0.327,0.30,0.061,0.04,0.278,0xb16c50)
+			box(0,0.29,0.042,0.59,0.123,0.11,OAK)
+		elif id==28:
+			for j in 5:round_part(-0.347+j*0.118,0.304,0.035,0.052,0.052,0.164,[IVORY,COPPER,TERRACOTTA][j%3])
+		elif id==72:
+			for j in 4:
+				box(-0.285+j*0.19,0.19,0.036,0.173,0.42,0.137,0x5c818d)
+				for i in 6:box(-0.285+j*0.19,0.042+i*0.054,0.173,0.137,0.022,0.012,GLASS)
+		else:
+			for j in 4:
+				var x:=j*0.206-0.31
+				box(x,0.228,0.063,0.132,0.247,0.058,[TERRACOTTA,IVORY,COPPER,SLATE][j])
+				box(x,0.215,0.121,0.119,0.122,0.046,GLASS)
+				for k in [-1,1]:box(x+k*0.059,0.228,0.037,0.025,0.19,0.041,0x34383b)
+
+
+func monument(stage:int):
+	# Five building phases followed by the finished gilt cap.
+	for i in mini(3,stage+1):
+		box(0,0,0.034+0.072*i,0.68-0.12*i,0.68-0.12*i,0.072,STONE)
+		box(0,0,0.093+0.072*i,0.69-0.12*i,0.69-0.12*i,0.014,IVORY)
+	for i in maxi(0,mini(stage-1,3)*3):
+		var r:=0.169-i*0.007
+		round_part(0,0,0.25+i*0.078,r,r-0.007,0.078,IVORY if i%3 else 0xd6c9ae)
+	if stage==5:
+		round_part(0,0,0.952,0.112,0,0.218,GOLD)
+		box(0,0.148,0.274,0.104,0.018,0.11,0x82572a)
+		return
+	var levels:=stage+1
+	for x in [-0.236,0.236]:
+		for z in [-0.236,0.236]:
+			box(x,z,0.034,0.021,0.021,0.27+levels*0.174,OAK)
+		for j in levels:
+			var h:=0.25+0.174*j
+			box(x,0,h,0.102,0.54,0.021,0xc38c57)
+			rod(Vector3(x,h,-0.235),Vector3(x,h+0.174,0.235),0.013,OAK)
+		box(0,x,0.25+0.174*(levels-1),0.48,0.066,0.019,OAK)
+	for j in 3:box(-0.245,0.397,0.035+j*0.051,0.185-j*0.021,0.114,0.05,STONE)
+	box(0.356,0.37,0.034,0.034,0.037,1.203,SLATE)
+	rod(Vector3(0.356,0.93,0.37),Vector3(0.155,1.216,0.37),0.027,GOLD)
+	box(0.243,0.37,1.205,0.465,0.053,0.042,GOLD)
+	box(0.432,0.37,1.13,0.08,0.082,0.079,SLATE)
+
+func launch_pad(stage:int):
+	round_part(0,0,0.034,0.38,0.322,0.069,SLATE,12)
+	for x in [-0.36,-0.23]:box(x,-0.117,0.04,0.034,0.044,0.91,TERRACOTTA)
+	for j in 6:
+		box(-0.3,-0.117,0.162+j*0.155,0.2,0.18,0.022,IVORY)
+		rod(Vector3(-0.36,0.035+j*0.155,-0.117),Vector3(-0.23,0.162+j*0.155,-0.117),0.019,TERRACOTTA)
+	if stage>=3:return
+	round_part(0,0,0.103,0.11,0.11,0.32 if stage==0 else 0.745,IVORY,12)
+	for x in [-0.146,0.146]:
+		round_part(x,0,0.103,0.051,0.051,0.37,0xc16c35)
+		round_part(x,0,0.473,0.051,0,0.12,STONE)
+	if stage>0:
+		round_part(0,0,0.848,0.11,0,0.216,TERRACOTTA,12)
+		round_part(0,0,0.68,0.111,0.111,0.058,SLATE)
+
+func district_site(id:int):
+	match id:
+		52: # connected labs and telescope
+			for x in [-0.25,0.25]:
+				block(x,0,0.035,0.322,0.627,3,0.123,0xb0d0ca)
+				box(x,0,0.42,0.349,0.648,0.039,SLATE)
+			box(0,0.05,0.23,0.218,0.13,0.112,GLASS)
+			round_part(-0.25,-0.15,0.459,0.139,0.092,0.088,IVORY,12)
+			round_part(-0.25,-0.15,0.547,0.092,0.002,0.04,IVORY,12)
+			rod(Vector3(-0.25,0.55,-0.15),Vector3(-0.16,0.693,-0.093),0.048,SLATE)
+		57: # passenger hall and train shed
+			block(-0.14,-0.18,0.034,0.537,0.393,2,0.166,0xb46c54)
+			roof(-0.14,-0.18,0.39,0.58,0.426,0.127,SLATE,0.96)
+			tower(0.222,-0.17,true)
+			for x in [-0.39,-0.13,0.13,0.39]:
+				for z in [0.081,0.35]:box(x,z,0.033,0.024,0.022,0.196,SLATE)
+			roof(0,0.21,0.218,0.928,0.35,0.107,COPPER,1)
+		58: # subway stairwell
+			box(0,0,0.035,0.58,0.789,0.021,0x243136)
+			for j in 8:box(0,0.359-j*0.082,0.056,0.5,0.081,0.011+j*0.011,STONE)
+			for x in [-0.314,0.314]:
+				box(x,0,0.034,0.055,0.812,0.143,SLATE)
+				for z in [-0.346,0.163]:box(x,z,0.177,0.033,0.037,0.223,COPPER)
+			roof(0,-0.079,0.4,0.763,0.672,0.112,0x388f8f)
+			box(0,0.266,0.325,0.225,0.025,0.119,0x2563a5)
+			for i in [-1,1]:
+				box(i*0.063,0.283,0.343,0.017,0.01,0.081,IVORY)
+				rod(Vector3(i*0.063,0.422,0.283),Vector3(0,0.365,0.283),0.018,IVORY)
+		59:
+			for x in [-0.31,0.31]:box(x,0,0.033,0.104,0.416,0.435,STONE)
+			box(0,0,0.468,0.97,0.554,0.069,SLATE)
+			for z in [-0.232,0.232]:
+				for x in [-0.351,0,0.351]:box(x,z,0.537,0.017,0.021,0.231,IVORY)
+			roof(0,0,0.768,0.98,0.62,0.109,COPPER,1)
+			for i in 12:box(-0.38+0.064*i,0.363,0.035,0.064,0.159,0.042*(i+1),STONE)
+		83:
+			for j in 3:
+				var z:=j*0.278-0.278
+				box(0,z,0.034,0.83,0.209,0.238,0x92a497)
+				for i in 9:box(-0.354+i*0.089,z+0.11,0.066,0.064,0.016,0.184,SLATE)
+				box(0,z,0.271,0.85,0.225,0.023,COPPER)
+				box(0.31,z,0.295,0.146,0.117,0.039,IVORY)
+		85:
+			for x in [-0.288,0,0.288]:
+				box(x,-0.252,0.035,0.055,0.089,0.381,SLATE)
+				box(x,-0.099,0.034,0.121,0.089,0.188,0x398869)
+				box(x,-0.05,0.13,0.094,0.011,0.055,GLASS)
+				for t in [-1,1]:box(x+t*0.12,0.219,0.035,0.016,0.378,0.005,IVORY)
+			box(0,-0.19,0.416,0.888,0.417,0.042,0x398869)
+			for i in 5:box(i*0.173-0.346,-0.19,0.459,0.165,0.392,0.009,GLASS)
+		86:
+			block(0,0,0.034,0.79,0.66,2,0.172,0x697985)
+			for i in 8:box(-0.35+i*0.10,0.336,0.039,0.037,0.028,0.354,SLATE)
+			for x in [-0.255,0,0.255]:
+				for z in [-0.146,0.146]:
+					box(x,z,0.398,0.223,0.234,0.061,STONE)
+					round_part(x,z,0.459,0.092,0.092,0.018,SLATE,12)
+					for a in [-1,1]:rod(Vector3(x-0.055,0.48,z+a*0.055),Vector3(x+0.055,0.48,z-a*0.055),0.012,IVORY)
+		91:
+			for i in 3:
+				var x:=i*0.269-0.269
+				var h:=0.236 if i!=1 else 0.368
+				box(x,-0.033,0.034,0.261,0.636,h,GLASS)
+				roof(x,-0.033,h+0.034,0.289,0.718,0.087,0x6a858f,0.97)
+				for t in [-1,1]:box(x+t*0.11,0.296,0.034,0.023,0.027,h,IVORY)
+			box(0,0.371,0.219,0.766,0.187,0.037,STONE)
+		92:
+			block(0,-0.079,0.035,0.726,0.521,2,0.162,0xe6d1ae)
+			for i in 4:box(0,0.302,0.033+i*0.021,0.78-0.033*i,0.314-0.045*i,0.021,STONE)
+			for i in 8:round_part(i*0.09-0.315,0.298,0.117,0.026,0.021,0.25,IVORY)
+			roof(0,0,0.367,0.833,0.787,0.155,TERRACOTTA,0.0)
+			round_part(0,-0.08,0.449,0.169,0.128,0.108,COPPER,16)
+			round_part(0,-0.08,0.557,0.128,0,0.078,COPPER,16)
+		98: # pumpjack bearing and storage tanks
+			for x in [-0.252,0.252]:
+				round_part(x,-0.269,0.035,0.163,0.163,0.291,IVORY,12)
+				round_part(x,-0.269,0.326,0.173,0.026,0.063,SLATE,12)
+			for x in [-0.154,0.154]:rod(Vector3(x,0.036,0.16),Vector3(0,0.48,0.16),0.042,SLATE)
+			box(-0.28,0.16,0.034,0.14,0.169,0.114,TERRACOTTA)
+			box(0.3,0.16,0.034,0.103,0.107,0.047,SLATE)
+		100:
+			block(0,-0.065,0.036,0.634,0.521,1,0.275,0x543849)
+			roof(0,-0.06,0.328,0.68,0.573,0.122,SLATE)
+			for x in [-0.192,0.192]:
+				box(x,0.21,0.087,0.201,0.054,0.167,GOLD)
+				box(x,0.24,0.102,0.176,0.014,0.137,GLASS)
+			box(0,0.269,0.267,0.669,0.171,0.032,GOLD)
+			round_part(0,0,0.438,0.005,0.113,0.112,0x42b5c8)
+			round_part(0,0,0.55,0.113,0.063,0.054,0xace2e4)
+
 func business(id:int,variant:=0):
 	box(0,0,0,0.985,0.985,0.033,PATH)
-	if id in [93,2,82]:
+	if id==82:
 		for i in 8:
-			box(0,0.11*i-0.39,0.034,0.88,0.094,0.026,0x385e73 if id in [2,82] else (0xc7ac42 if i%2 else HEDGE))
-	elif id in [6,53,54]:
+			box(0,0.11*i-0.39,0.034,0.88,0.094,0.026,0x385e73)
+	elif id in [52,57,58,59,83,85,86,91,92,98,100]:
+		district_site(id)
+	elif id==53:
+		shed(0,-0.173,0.035,0.689,0.417,0.239,IVORY,TERRACOTTA)
+		for x in [-0.256,0,0.256]:
+			round_part(x,0.244,0.034,0.032,0.033,0.089,OAK)
+			round_part(x,0.244,0.123,0.085,0.085,0.017,IVORY)
+			round_part(x,0.244,0.14,0.009,0.009,0.152,OAK)
+			round_part(x,0.244,0.292,0.128,0.013,0.057,COPPER if x==0 else TERRACOTTA)
+			for z in [0.121,0.366]:box(x,z,0.034,0.069,0.059,0.055,OAK)
+	elif id==54:
+		for x in [-0.206,0.206]:
+			shed(x,-0.103,0.034,0.377,0.585,0.305,0xa7593a,SLATE)
+			for j in 3:
+				box(x,0.251+j*0.075,0.034,0.304,0.045,0.096 if j==1 else 0.055,OAK)
+			box(x,0.239,0.28,0.371,0.134,0.034,0xc5983b)
+	elif id==24:
+		round_part(0,0,0.034,0.232,0.129,0.692,STONE,12)
+		round_part(0,0,0.726,0.188,0,0.201,TERRACOTTA,12)
+		box(0,0.217,0.035,0.084,0.031,0.147,OAK)
+		for j in 4:
+			painting=Transform3D(Basis(Vector3.BACK,TAU*(j/4.0+variant/24.0)),Vector3(0,0.663,0.252))
+			box(0,0,0,0.032,0.028,0.459,OAK)
+			box(0.054,0,0.111,0.087,0.018,0.329,IVORY)
+			for k in 4:box(0.054,0.012,0.137+k*0.089,0.088,0.013,0.012,OAK)
+		painting=Transform3D.IDENTITY
+	elif id==31:
+		round_part(0,0,0.034,0.424,0.457,0.244,GLASS,16)
+		round_part(0,0,0.278,0.479,0.226,0.129,IVORY,16)
+		round_part(0,0,0.407,0.226,0.149,0.048,COPPER,16)
+		for i in 16:box(cos(i*PI/8)*0.439,sin(i*PI/8)*0.439,0.036,0.031,0.031,0.245,IVORY)
+	elif id==77:
+		for j in 24:
+			painting=Transform3D(Basis(Vector3.UP,TAU*j/24),Vector3.ZERO)
+			box(0,0.345,0.034,0.125,0.161,0.01,SLATE)
+			box(0,0.424,0.046,0.127,0.026,0.009,TERRACOTTA if j%2 else IVORY)
+		painting=Transform3D.IDENTITY
+		shed(0,-0.066,0.034,0.416,0.182,0.122,IVORY,TERRACOTTA)
+		for i in 4:box(-0.152+i*0.098,0.111,0.034,0.067,0.122,0.039,[GOLD,COPPER,GLASS,TERRACOTTA][i])
+	elif id==76:
+		box(0,0.178,0.035,0.968,0.313,0.012,SLATE)
+		for i in 9:box(-0.408+i*0.102,0.178,0.047,0.068,0.014,0.003,IVORY)
+		for x in [-0.408,0.408]:
+			for j in 6:box(x,0.058+j*0.048,0.048,0.092,0.023,0.003,IVORY)
+		shed(-0.115,-0.207,0.035,0.59,0.291,0.142,GLASS,IVORY)
+		round_part(0.309,-0.215,0.034,0.064,0.047,0.304,STONE)
+		round_part(0.309,-0.215,0.338,0.087,0.115,0.083,GLASS)
+		round_part(0.309,-0.215,0.421,0.119,0.1,0.023,IVORY)
+	elif id==70:
+		box(0,0,0.034,0.942,0.63,0.032,HEDGE)
+		box(0,0,0.066,0.012,0.63,0.005,IVORY)
+		for t in [-1,1]:
+			for j in 3:box(0,t*(0.344+j*0.053),0.034,0.872,0.052,0.053*(j+1),0x3d7991)
+			for z in [-0.112,0.112]:box(t*0.401,z,0.066,0.018,0.018,0.113,IVORY)
+			box(t*0.401,0,0.179,0.018,0.241,0.017,IVORY)
+	elif id==93:
+		for i in 5:
+			var x:=i*0.174-0.348
+			for z in [-0.413,0.413]:box(x,z,0.034,0.031,0.028,0.173,OAK)
+			for j in 6:
+				shrub(x,-0.32+j*0.128,0.142,0.089,HEDGE)
+				shrub(x+0.071,-0.32+j*0.128,0.125,0.029,0x713865)
+	elif id==2:
+		round_part(0,0,0.034,0.106,0.058,0.677,IVORY)
+		round_part(0,0,0.711,0.078,0.078,0.142,GOLD)
+		for j in 12:
+			painting=Transform3D(Basis(Vector3.UP,j*TAU/12),Vector3.ZERO)
+			box(0,0.33,0.034,0.022,0.022,0.093,SLATE)
+			painting=painting*Transform3D(Basis(Vector3.RIGHT,-0.46),Vector3(0,0.127,0.33))
+			box(0,0,0,0.149,0.194,0.026,0x78acb9)
+		painting=Transform3D.IDENTITY
+	elif id==6:
 		block(0.23,-0.21,0.033,0.31,0.32,1,0.25,0xb86b41)
 		roof(0.23,-0.21,0.304,0.37,0.36,0.129,TERRACOTTA)
 		for p in [Vector2(-0.23,-0.19),Vector2(0.19,0.225),Vector2(-0.23,0.225)]:
@@ -680,7 +1137,7 @@ func business(id:int,variant:=0):
 			for j in 6:
 				box(p.x-0.15+j*0.06,p.y,0.256,0.06,0.29,0.04,COPPER if j%2 else IVORY)
 				box(p.x-0.13+j*0.051,p.y,0.14,0.045,0.22,0.04,[GOLD,TERRACOTTA,HEDGE][j%3])
-	elif id in [1,24,49]:
+	elif id in [1,49]:
 		round_part(0,0,0,0.057,0.036,1.11,IVORY)
 		if id==1:
 			for y in [0.79,1.0]: box(0,0,y,0.67,0.056,0.08,OAK)
@@ -705,6 +1162,11 @@ func business(id:int,variant:=0):
 		block(0,-0.08,0.035,w,0.56,2,0.17,col)
 		roof(0,-0.08,0.398,w+0.07,0.61,0.175,SLATE,0.90)
 		box(0.25,-0.18,0.50,0.073,0.075,0.17,0xa96f52)
+		if id==13:tower(-0.218,-0.037,true)
+		if id==89:
+			for x in [-0.302,0.302]:
+				block(x,0.242,0.035,0.203,0.336,2,0.165,STONE)
+				roof(x,0.242,0.386,0.229,0.377,0.124,COPPER)
 		if id==30:
 			for t in [-1,1]:
 				box(t*0.18,0.216,0.04,0.24,0.034,0.215,0x954936)
@@ -751,20 +1213,10 @@ func business(id:int,variant:=0):
 			shrub(-0.36+0.07*(j%4),-0.39+0.04*(j/4),0.055,0.045,[0x7c7769,0x918d83,0x535950][j%3])
 		for j in 4:box(0.38,-0.32+j*0.1,0.05,0.10,0.083,0.08,0xb29365)
 	elif id in [8,15,97]:
-		for j in 6: box(0,0,0.034+j*0.015,0.92-j*0.14,0.92-j*0.14,0.015,0xbd946d-j*0x18120c)
-	elif id in [31,70,76,77]:
-		box(0,0,0.04,0.94,0.67,0.015,HEDGE if id in [31,70] else SLATE)
-		for i in 8: box(i*0.108-0.389,0,0.056,0.065,0.017,0.005,IVORY)
-		for side in [-1,1]:
-			for i in 3: box(0,(0.34+i*0.05)*side,0.04,0.83,0.05,0.045*(i+1),TERRACOTTA if id!=76 else GLASS)
-	elif id in [10,12,18,27,28,29,51,71,72,73,74,81,84,87,94,95,96,99]:
-		for j in 3:
-			box(0,j*0.24-0.19,0.04,0.73,0.23,0.221,0xb16a4c)
-			roof(0,j*0.24-0.19,0.26,0.75,0.244,0.071,SLATE,1.0)
-			for side in [-1,1]: box(0.368*side,j*0.24-0.19,0.05,0.011,0.145,0.15,GLASS)
-		if id not in [51,71,87]:
-			for j in 2:
-				for i in 6: round_part(j*0.18-0.3,-0.375,0.034+i*0.11,0.065-i*0.004,0.061-i*0.004,0.11,IVORY if i%2 else TERRACOTTA)
+		mine(id)
+	elif id in [27,29]:workshop(id)
+	elif id in [10,12,18,28,51,71,72,73,74,81,84,87,94,95,96,99]:
+		industry(id)
 	elif id==56:
 		# Original terminal has a central brick ticket hall and green roof wings.
 		box(0,0,0.034,0.94,0.90,0.013,0x9f8a62)
@@ -817,17 +1269,25 @@ func business(id:int,variant:=0):
 		for j in 12:
 			var a:=j*TAU/12
 			round_part(cos(a)*0.35,sin(a)*0.35,0.544,0.019,0.024,0.03,STONE,6)
-	elif id in [23,25]:
-		for i in 3: box(0,0,0.035+0.076*i,0.66-0.12*i,0.66-0.12*i,0.077,STONE)
-		round_part(0,0,0.26,0.16,0.11,0.69,IVORY)
-		round_part(0,0,0.95,0.12,0,0.218,GOLD)
+	elif id==23:launch_pad(variant)
+	elif id==25:monument(variant)
 	else:
-		var floors:=6 if id in [67,68,69,90] else 2
-		var col:=0xb7503d if id in [30,105] else (0x80a4a9 if floors>2 else IVORY)
+		var floors:int={67:7,68:6,69:5,90:4}.get(id,2)
+		var col:int={67:0x72b9c8,68:0x49505b,69:0xd9b273,90:0xdcb49a}.get(id,IVORY)
 		block(0,0,0.04,0.71,0.59,floors,0.18,col)
 		var top:=0.067+floors*0.18
 		box(0,0,top,0.708,0.58,0.043,COPPER if id%2 else SLATE)
-		if id in [22,88]:
+		if id==69:
+			for i in 3:box(0,0,top+0.043+i*0.125,0.54-i*0.131,0.42-i*0.08,0.126,0xe2c190)
+			round_part(0,0,top+0.42,0.026,0,0.257,GOLD)
+		elif id in [67,68]:
+			for side in [-1,1]:
+				for j in 4:box(-0.321+0.214*j,side*0.305,0.04,0.03,0.036,top,0x9cd7dd if id==67 else 0xb88249)
+		elif id==90:
+			box(0,0.379,0.225,0.462,0.178,0.036,0x9e3132)
+			for x in [-0.205,0.205]:round_part(x,0.436,0.034,0.018,0.018,0.195,GOLD)
+			roof(0,0,top+0.043,0.743,0.63,0.152,SLATE)
+		elif id==88:
 			box(0,0,top+0.046,0.098,0.388,0.012,0xcf392d)
 			box(0,0,top+0.045,0.388,0.098,0.014,0xcf392d)
 		elif id in [30,63]:
@@ -1030,7 +1490,35 @@ func holiday_string(a:Vector3,b:Vector3,sag:float,count:int,style:int):
 		prev=at
 
 func effect_model(id:int,v:int):
-	if id==408:
+	if id==416:
+		var y:=0.095+0.471*(1.0-cos(v*TAU/32.0))
+		box(0.06,0.37,y+0.074,0.009,0.009,1.14-y,SLATE)
+		box(0.06,0.37,y,0.126,0.105,0.074,IVORY)
+		for x in [0.023,0.097]:box(x,0.37,y-0.003,0.013,0.111,0.08,OAK)
+	elif id==417:
+		box(0,0,-0.081,0.114,0.082,0.078,GOLD)
+		round_part(0,0,-0.003,0.047,0.021,0.019,0x564337)
+	elif id==418:
+		var h:=0.211+0.078*(1-cos(v*TAU/16))
+		rod(Vector3(0.014,0.28,0.266),Vector3(0.134,h+0.028,0.266),0.022,OAK)
+		box(0.134,0.266,h,0.05,0.046,0.064,SLATE)
+		if v==0:
+			for j in [-1,1]:rod(Vector3(0.134,0.212,0.266),Vector3(0.134+j*0.055,0.256,0.296),0.011,0xffac36)
+	elif id==419:
+		var a:=sin(TAU*v/32)*0.334
+		var p:=Vector3(0,0.48,0.16)
+		var r:=Vector3(cos(a),sin(a),0)
+		var head:=p+r*0.3
+		rod(p-r*0.3,head,0.058,SLATE)
+		box(head.x,head.z,head.y-0.097,0.071,0.085,0.175,0xce522b)
+		rod(head,Vector3(0.3,0.06,0.16),0.012,SLATE)
+		rod(p-r*0.275,Vector3(-0.28,0.139,0.16),0.026,SLATE)
+	elif id==420:
+		for j in 8:
+			painting=Transform3D(Basis(Vector3.BACK,(j+v/16.0)*PI/4),Vector3.ZERO)
+			box(0,0,0,0.042,0.017,0.083,0xbac3bb)
+		painting=Transform3D.IDENTITY
+	elif id==408:
 		for j in 3:
 			var saved:=painting
 			for side in [-1,1]:
@@ -1173,7 +1661,10 @@ func effect_model(id:int,v:int):
 		elif v in [37,39,40]:
 			var y:=0.055+(3 if v==40 else 2)*0.113
 			for x in [-0.215,0.0,0.215]:holiday_string(Vector3(x-0.11,y,0.430),Vector3(x+0.11,y,0.430),0.015,7,v)
-		elif v in [6,53,54]:
+		elif v in [53,54]:
+			var eave:=Vector3(0.34,0.272,0.063) if v==53 else Vector3(0.39,0.284,0.31)
+			holiday_string(Vector3(-eave.x,eave.y,eave.z),eave,0.031,17,v)
+		elif v==6:
 			for x in [-0.23,0.19]:holiday_string(Vector3(x-0.17,0.285,0.378),Vector3(x+0.17,0.285,0.378),0.022,10,v)
 			holiday_string(Vector3(-0.4,0.285,-0.038),Vector3(-0.06,0.285,-0.038),0.022,10,v)
 		elif v==14:
@@ -1250,7 +1741,12 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 		housing(id)
 	elif id in [62,107,108,109,110,207]:
 		landmark(id)
-	elif id in [19,50,75,80]:
+	elif id==80:
+		box(0,0,0,1,1,0.02,0x8e965b)
+		for x in [-0.345,-0.115,0.115,0.345]:
+			for j in 3:tree(x,-0.34+j*0.248,0.51,1)
+		for j in 3:rod(Vector3(-0.383,0.067,0.261+j*0.086),Vector3(0.204,0.067,0.261+j*0.086),0.077,OAK)
+	elif id in [19,50,75]:
 		box(0,0,0,1,1,0.01,0x709939)
 		if id!=75 or variant in [1,4]: box(0,0,0.012,0.15,1,0.009,PATH)
 		if id!=75 or variant in [2,4]: box(0,0,0.013,1,0.15,0.009,PATH)

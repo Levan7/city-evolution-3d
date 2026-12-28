@@ -45,7 +45,7 @@ func _draw():
 	if font==null or report.is_empty(): return
 	draw_rect(Rect2(Vector2.ZERO,size),BACK)
 	if tab==1:
-		var values:Array=[report.residents,"%.1f"%report.tech,report.money]
+		var values:Array=[report.residents,"%.1f"%report.tech,report.balance]
 		for v in report.stock: values.append("N/A" if v<0 else "%.1f%%"%v)
 		_rows(["Population","Tech Level","Money","Food","Labor","Goods ready","Coal","Ore","Steel"],values,22,19)
 	elif tab==2:
@@ -54,11 +54,15 @@ func _draw():
 		var p:PackedInt32Array=report.population
 		match finance_page:
 			0:
-				_row(20,"Revenue")
+				_row(20,"Revenue", "Year %d"%costs[0] if costs[0]>=0 else "No full year")
 				_rows(["Income","Coal","Goods","Exports / fares","Service revenue"],c.slice(0,5),38,18)
 				_row(128,"Expenses")
 				_rows(["Unemp.","Transport","Imports","Others"],c.slice(5,9),146,18)
-				_row(225,"Net",_amount(c[9]))
+				_row(225,"Annual net",_amount(c[9]))
+				var net:int=report.receipts-report.expenses
+				_row(247,"Last month",str(net) if report.has_month else "Pending",Color("#ffb491") if net<0 else Color("#9ee3bd"))
+				_row(267,"Month to date",str(report.mtd_receipts-report.mtd_expenses))
+				_row(287,"Missing funds",str(report.outstanding))
 			1:
 				_row(20,"Other Costs")
 				_rows(["For year","Interest","Schools / Church","Univers.","Deaths","Windmill","Hospital","Rockets","Fire / Police","Sport","Recycle"],costs,39,18)

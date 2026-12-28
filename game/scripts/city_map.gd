@@ -10,6 +10,14 @@ var map_size:=0
 var darkness:=0.0
 var snow:=0.0
 var visual_time:=0
+var work_time:=0.0
+const STACKS:={
+	10:[Vector3(-0.30,0.79,-0.29),Vector3(-0.12,0.79,-0.29)],
+	12:[Vector3(-0.3,0.58,-0.327)],18:[Vector3(-0.30,0.79,-0.29)],
+	27:[Vector3(0.25,0.665,-0.126)],29:[Vector3(0.21,0.511,-0.135)],
+	74:[Vector3(-0.22,0.55,0.133),Vector3(0.22,0.55,0.133)],
+	84:[Vector3(-0.30,0.79,-0.29)]
+}
 var weather:=0
 var festive:=false
 var people_visible:=true
@@ -56,7 +64,6 @@ var distance:=19.0
 var fly:=false
 var chunks:={}
 var actors:=[]
-var street_lights:Array[OmniLight3D]=[]
 var animated_buildings:Dictionary={}
 var effects:Array[MeshInstance3D]=[]
 var marker:=MeshInstance3D.new()
@@ -372,12 +379,12 @@ func refresh_chunk(key:Vector2i):
 			continue
 		pos+=Vector3(1,0,1)*(span-1)*0.5
 		if id not in [24,49,78]:
-			batch(groups,id,mask if id in [16,17,75,79] else (style%3 if id in [14,5] else 0),pos,span,bool(flags&1))
+			batch(groups,id,mask if id in [16,17,23,25,75,79] else (style%3 if id in [14,5] else 0),pos,span,bool(flags&1))
 		if flags&16: batch(groups,34,0,pos+Vector3.UP*span*0.32,span*0.8)
 		if flags&32:
 			for j in 7: batch(groups,301,0,pos+Vector3((j-3)*0.14,0.04,span*0.49),1.0)
 		if span>1:
-			var bounds:=models.get_mesh(id).get_aabb()
+			var bounds:=models.get_mesh(id,mask if id in [23,25] else 0).get_aabb()
 			boxes.append([AABB(pos+Vector3(-0.38,0,-0.38)*span,Vector3(0.76,bounds.size.y,0.76)*span),Vector2i(x,z)])
 	pick_boxes[key]=boxes
 	for kind:Vector2i in groups:
@@ -578,7 +585,6 @@ func update_view():
 		clear_chunks()
 		for actor in actors: actor.hide()
 		for effect in effects: effect.hide()
-		for lamp in street_lights: lamp.hide()
 		last_update=-1000
 		last_actor=-1000
 		last_region=Rect2i()
@@ -617,7 +623,6 @@ func update_view():
 	if not distant_overview and t-last_actor>=65:
 		var actor_radius:=mini(radius,32)
 		_traffic(Rect2i(center-Vector2i.ONE*actor_radius,Vector2i.ONE*(actor_radius*2+1)),region)
-		_update_street_lights(region)
 		last_actor=t
 	winter.update_scene(self,delta)
 	var fingerprint:=hash([show_districts,districts,mayor_zone_start,mayor_zone_end,survey_group,region if survey_group else 0])
@@ -642,31 +647,6 @@ func update_view():
 		marker.position=Vector3((a.x+b.x)*0.5,0.075,(a.y+b.y)*0.5)
 		marker.scale=Vector3(b.x-a.x+0.975,0.017,b.y-a.y+0.975)
 		marker.material_override.albedo_color=Color(DISTRICT_COLORS[zone_type],0.32) if zone_type>0 and can_place else (Color(0.19,0.88,0.13,0.42) if can_place else Color(1,0.24,0.14,0.48))
-
-# Keep real point lights bounded to the nearest existing powered street lamps.
-func _update_street_lights(region:Rect2i):
-	var points:Array[Vector3]=[]
-	if darkness>0.25:
-		for chunk in chunks.values():
-			var cells:PackedInt32Array=chunk.data
-			for i in range(0,cells.size(),7):
-				if cells[i+3] not in [7,11,46,47] or not (cells[i+5]&128):continue
-				var tile:=Vector2i(cells[i],cells[i+1])
-				if region.has_point(tile):points.append(Vector3(tile.x+0.22,0.53,tile.y+0.38))
-		points.sort_custom(func(a,b):return a.distance_squared_to(focus)<b.distance_squared_to(focus))
-	for i in mini(points.size(),12):
-		if i==street_lights.size():
-			var lamp:=OmniLight3D.new()
-			lamp.light_color=Color("#ffc47d")
-			lamp.omni_range=2.3
-			lamp.omni_attenuation=1.7
-			lamp.shadow_enabled=false
-			add_child(lamp)
-			street_lights.append(lamp)
-		street_lights[i].position=points[i]
-		street_lights[i].light_energy=smoothstep(0.25,1.0,darkness)*0.94
-		street_lights[i].show()
-	for i in range(mini(points.size(),12),street_lights.size()):street_lights[i].hide()
 
 var property_view:=false
 var property_overlay:MeshInstance3D
@@ -766,10 +746,32 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 				fx+=1
 				_fx(fx,400,int(visual_time/155.0)%8,pos+Vector3(0.313,0.101,-0.045)*span,span*0.177)
 				fx+=1
-			if id in [10,12,18,27,29,74,81,84,94,95,96,99] and (d[i+5]&64)!=0:
-				for chimney in [-0.30,-0.12]:
-					_fx(fx,400,int(visual_time/170.0+p.x)%8,pos+Vector3(chimney,0.695,-0.375)*span,span*0.22)
+			if id==25 and d[i+6]<5:
+				var lift:=int(work_time/99.0+p.x+p.y)%32 if (d[i+5]&64)!=0 else 0
+				_fx(fx,416,lift,pos,span)
+				fx+=1
+			if (d[i+5]&64)!=0:
+				var step:=int(work_time/85.0)+p.x+p.y
+				if id in [8,15,97]:
+					var h:=0.50 if id==15 else (0.66 if id==8 else 0.387)
+					var cable:=Vector3(-0.258,h,0.078).lerp(Vector3(0.171,0.169,0.11),0.49-0.39*cos(step*TAU/48))
+					_fx(fx,417,0,pos+cable*span,span)
 					fx+=1
+				elif id==27:
+					_fx(fx,418,step%16,pos,span)
+					fx+=1
+				elif id==98:
+					_fx(fx,419,step%32,pos,span)
+					fx+=1
+				elif id==81:
+					_fx(fx,420,step%16,pos+Vector3(0.228,0.116,0.299)*span,span)
+					fx+=1
+				for vent in STACKS.get(id,[]):
+					_fx(fx,400,int(visual_time/170.0+p.x)%8,pos+vent*span,span*0.22)
+					fx+=1
+			elif id==98:
+				_fx(fx,419,0,pos,span)
+				fx+=1
 			if id in [17,79] and (d[i+5]&64)!=0:
 				var angle:float=(1-d[i+6])*PI*0.5
 				var phase:=sin(visual_time/1800.0+p.x)
@@ -777,7 +779,7 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 				_fx(fx,301,int(visual_time/125.0)%8,pos+local*span,0.92,angle+(0.0 if cos(visual_time/1800.0+p.x)>0 else PI))
 				fx+=1
 			if id==28 and (d[i+5]&64)!=0:
-				_fx(fx,407,int(visual_time/85.0)%16,pos+Vector3(0.31,0.1,0.34)*span,span)
+				_fx(fx,407,int(work_time/85.0)%16,pos+Vector3(0.31,0.099,0.34)*span,span*0.67)
 				fx+=1
 			if id==5 and (d[i+5]&64)!=0:
 				var phase:=visual_time/1000.0+p.x*0.7

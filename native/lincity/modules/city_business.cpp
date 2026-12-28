@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "lincity/facility_upkeep.hpp"
 #include "city_business.hpp"
 #include <algorithm>
 #include "lincity/world.hpp"
@@ -146,7 +147,7 @@ void CityBusiness::update() {
   bool operated = false;
   const auto recipe = productionFor(g);
   if(isWarehouseGroup(g)) {
-    world.expense(g == GROUP_LARGE_WAREHOUSE ? 18 : g == GROUP_DELIVERY_HUB ? 3 : 6, world.stats.expenses.transport);
+    world.expense(facilityUpkeep(g), world.stats.expenses.transport);
     operated = freightSurveyed;
   } else if(isVenue(g)) {
     const bool airport = g == GROUP_AIRPORT;
