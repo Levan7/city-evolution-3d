@@ -6,6 +6,10 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform float rain_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float detail : hint_range(0.0, 1.0) = 1.0;
+uniform sampler2D cloud_map : repeat_enable, filter_linear_mipmap;
+uniform float cloud_cover = 0.0;
+uniform vec2 cloud_drift = vec2(0.0);
+uniform float dusk = 0.0;
 varying vec2 world_xz;
 varying vec2 tile_xz;
 varying float banks;
@@ -90,6 +94,11 @@ void fragment(){
 		}
 	}
 	tint=mix(tint,vec3(0.74,0.82,0.81),foam);
+	if(cloud_cover>0.04 && dusk<0.98) {
+		float shade=texture(cloud_map,(world_xz+vec2(-5.0,3.0))*0.018-cloud_drift).r;
+		shade=smoothstep(mix(0.77,0.30,cloud_cover),mix(0.77,0.30,cloud_cover)+0.17,shade);
+		tint*=1.0-shade*cloud_cover*(1.0-dusk)*0.15;
+	}
 	tint=clamp(tint*(1.0-rain_amount*0.14),vec3(0.0),vec3(0.95));
 	ALBEDO=OUTPUT_IS_SRGB ? tint : to_linear(tint);
 	ROUGHNESS=mix(0.42,0.84,foam);

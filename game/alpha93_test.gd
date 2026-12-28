@@ -114,8 +114,8 @@ func run():
 	m.advance_atmosphere(0,true)
 	assert(models.water_mat.get_shader_parameter("rain_amount")==0.0)
 	assert(models.mat.get_shader_parameter("snow")==1.0)
-	assert(m.env.fog_density<0.0021)
-	assert(models.mat.shader.code.contains("canopy_patch") and models.mat.shader.code.contains("0.54,0.93,up"))
+	assert(m.env.fog_density>0.004 and m.env.fog_density<0.006)
+	assert(models.mat.shader.code.contains("canopy_patch") and models.mat.shader.code.contains("0.13,0.65,up"))
 	var tree_normals:PackedVector3Array=models.get_mesh(43,1).surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
 	for normal in tree_normals:assert(absf(normal.length()-1.0)<0.01)
 	print("PASS independent summer/winter water and snow, foliage normals and winter fog")

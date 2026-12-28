@@ -60,18 +60,20 @@ func _draw() -> void:
 		for i in clampi(int(size.x*size.y/2600.0),100,MAX_FLAKES):
 			var depth:=flakes[i].z
 			var pos:=flake_position(i,size,t)
-			var r:=0.65+1.75*depth
-			var alpha:=snow_opacity*(0.34+depth*0.56)
+			var r:=0.83+1.95*depth
+			var alpha:=snow_opacity*(0.42+depth*0.53)
 			if depth>0.69:draw_circle(pos,r+0.7,Color(0.91,0.96,1.0,alpha*0.18))
 			draw_circle(pos,r,Color(0.96,0.99,1.0,alpha))
 	if rain_opacity>0.005:
 		var density:=lerpf(5200.0,3000.0,rain_strength)
 		for i in clampi(int(size.x*size.y/density),100,MAX_FLAKES):
 			var seed:=rain_seeds[i]
-			var y:=fposmod(seed.y*size.y+t*(620.0+180.0*seed.x),size.y)
-			var x:=fposmod(seed.x*size.x-t*180.0+sin(seed.y*TAU+t*1.7)*11.0,size.x)
-			draw_line(Vector2(x,y),Vector2(x-5.0,y+15.0),Color(0.72,0.83,0.95,0.57*rain_opacity),1.25)
-	if lightning:
+			var y:=fposmod(seed.y*size.y+t*(620.0+180.0*seed.x)*(0.85+0.40*rain_strength),size.y)
+			var wind:=lerpf(115.0,295.0,rain_strength)
+			var x:=fposmod(seed.x*size.x-t*wind+sin(seed.y*TAU+t*1.7)*11.0,size.x)
+			var length:=lerpf(14.0,24.0,rain_strength)*(0.72+0.45*seed.x)
+			draw_line(Vector2(x,y),Vector2(x-length*(0.13+0.23*rain_strength),y+length),Color(0.76,0.85,0.95,0.62*rain_opacity),1.25)
+	if lightning: # only the optional original-sprite comparison
 		draw_rect(Rect2(Vector2.ZERO,size),Color(0.88,0.91,1.0,0.18))
 	_draw_fireworks()
 

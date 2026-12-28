@@ -16,6 +16,10 @@ var verts := PackedVector3Array()
 var normals := PackedVector3Array()
 var colors := PackedColorArray()
 var indices := PackedInt32Array()
+var wind_vertices:=PackedFloat32Array()
+var wind_root:=Vector3.ZERO
+var wind_height:=0.0
+var wind_has_weight:=false
 var mat := ShaderMaterial.new()
 var water_mat := ShaderMaterial.new()
 const WATER_SHADER=preload("res://shaders/living_water.gdshader")
@@ -26,7 +30,7 @@ func _init():
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
-render_mode cull_disabled, specular_disabled;
+render_mode cull_disabled, specular_schlick_ggx;
 uniform float snow = 0.0;
 // Raw authored pigments and detail textures. Output conversion is kept
 // separate from all masks, so texture decoding cannot change snow coverage.
@@ -38,6 +42,11 @@ uniform sampler2D wood_texture : repeat_enable, filter_linear_mipmap;
 uniform sampler2D redroof_texture : repeat_enable, filter_linear_mipmap;
 uniform float dusk = 0.0;
 uniform float holiday_glow = 0.0;
+uniform float wetness = 0.0;
+uniform float wind_strength = 0.0;
+uniform float cloud_cover = 0.0;
+uniform vec2 cloud_drift = vec2(0.0);
+uniform sampler2D cloud_map : repeat_enable, filter_linear_mipmap;
 varying float up;
 varying vec3 wp;
 varying float powered;
@@ -45,6 +54,14 @@ void vertex(){
 	powered = INSTANCE_CUSTOM.r;
 	up = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	wp = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+	// Custom vertex weights are set only for rooted vegetation, including
+	// tree trunks and crops. All components of a tree share one root/phase.
+	// Use the undisplaced position for material sampling, so snow stays put.
+	if(CUSTOM0.x>0.001 && wind_strength>0.001){
+		vec3 root=(MODEL_MATRIX*vec4(CUSTOM0.y,0.0,CUSTOM0.z,1.0)).xyz;
+		float gust=0.58+0.34*sin(TIME*1.8+dot(root.xz,vec2(0.31,0.24)))+0.12*sin(TIME*3.7+root.z*0.66);
+		VERTEX.xz+=vec2(1.0,0.42)*(CUSTOM0.x*wind_strength*gust);
+	}
 }
 vec3 srgb_to_linear(vec3 c){
 	return mix(c/12.92,pow((max(c,vec3(0.0))+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));
@@ -84,51 +101,74 @@ void fragment(){
 	if(pigment.a>0.25 && pigment.a<0.29) tex=0.66+texture(cobbles_texture,uv*0.48).r*0.75;
 	if(pigment.a>0.29 && pigment.a<0.39) tex=0.72+dot(texture(wood_texture,uv).rgb,vec3(0.3,0.5,0.2))*0.65;
 	tint*=tex;
-	// Snow is a clean, cool layer with broad organic drift patterns, not a
-	// white version of the grass texture. Preserve base-pigment contrast.
-	float winter=smoothstep(0.08,0.90,snow);
-	float cover=smoothstep(0.23,0.86,up)*winter;
+	// Restore visible winter texture and substantial snow on vegetation
+	// and roof slopes. Broad drifts stay continuous across terrain parcels.
+	float winter=smoothstep(0.06,0.88,snow);
+	float cover=smoothstep(0.18,0.82,up)*winter;
 	bool foliage=pigment.a>0.14 && pigment.a<0.19;
+	bool ground=pigment.a>0.90 && pigment.a<0.96;
+	bool bare=pigment.a>0.195 && pigment.a<0.215;
+	bool roof=pigment.a>0.59 && pigment.a<0.89;
+	bool road=pigment.a>0.40 && pigment.a<0.49;
+	bool path=pigment.a>0.25 && pigment.a<0.29;
 	float drift=0.0;
 	if(winter>0.001 && !foliage && !(pigment.a>0.96 && pigment.a<0.995)){
-		drift=snow_noise(wp.xz*0.24);
-		if(pigment.a>0.90 && pigment.a<0.96)
-			drift=0.72*drift+0.28*snow_noise(wp.xz*0.85+vec2(3.2,1.7));
+		drift=snow_noise(wp.xz*0.32);
+		if(ground || bare)
+			drift=0.68*drift+0.32*snow_noise(wp.xz*1.1+vec2(3.2,1.7));
 	}
-	float snow_patch=smoothstep(0.27,0.65,drift+snow*0.10);
-	vec3 fresh=vec3(0.76,0.81,0.82)+(grain-0.45)*0.045;
-	if (pigment.a>0.90 && pigment.a<0.96) {
-		// Frosted sage-green grass between off-white snow banks. No yellow
-		// checkerboard and no blown-out white sheet at maximum snow.
-		vec3 frost_grass=mix(tint,vec3(0.48,0.57,0.49)*(0.95+0.10*grain),0.68*cover);
-		tint=mix(frost_grass,fresh,cover*(0.27+0.64*snow_patch));
-	} else if(pigment.a>0.195 && pigment.a<0.215) {
-		// Bare soil in winter should read as cool exposed ground, not mud.
-		vec3 frozen=vec3(0.59,0.62,0.57)+(grain-0.45)*0.045;
-		tint=mix(tint,frozen,cover*0.65);
-		tint=mix(tint,fresh,cover*(0.30+0.52*snow_patch));
-	} else if(pigment.a>0.14 && pigment.a<0.19) {
-		// Forests retain their deep green silhouettes. The snow on conifers
-		// is restricted to near-horizontal tips rather than entire cones.
+	float snow_patch=smoothstep(0.23,0.68,drift+snow*0.14);
+	float frost_grain=(grain-0.45)*0.13;
+	vec3 fresh=vec3(0.81,0.85,0.85)+frost_grain;
+	if(ground || bare) {
+		// At deep winter, both empty-terrain kinds share one frosted ground
+		// palette and mask. No mismatched bright/dark tile chessboard.
+		vec3 frost_grass=vec3(0.56,0.64,0.57)+(grain-0.45)*0.15;
+		vec3 winter_ground=mix(frost_grass,fresh,0.64+0.33*snow_patch);
+		tint=mix(tint,winter_ground,cover);
+	} else if(foliage) {
 		float leaf=winter>0.001 ? snow_noise(wp.xz*3.2+wp.y*vec2(0.92,1.35)) : grain;
-		float canopy_patch=smoothstep(0.40,0.78,leaf+snow*0.08);
-		float cap=pigment.a>0.17 ? smoothstep(0.54,0.93,up) : smoothstep(0.46,0.88,up);
-		vec3 leaf_green=pigment.rgb*mix(0.94,1.10,leaf);
-		float crown=winter*cap*(0.08+0.64*canopy_patch);
-		tint=mix(leaf_green,fresh,crown);
-	} else if(pigment.a>0.59 && pigment.a<0.89) {
-		// Soft snow on upward-facing roof areas, leaving their original
-		// red, grey and moss roof colors readable in the starter town.
-		float roofpatch=smoothstep(0.27,0.70,drift+snow*0.13);
-		tint=mix(tint,fresh,cover*(0.22+roofpatch*0.53));
-	} else if(pigment.a>0.25 && pigment.a<0.29) {
-		tint=mix(tint,fresh,cover*snow_patch*0.24);
-	} else if(pigment.a>0.4 && pigment.a<0.49) {
-		tint=mix(tint,fresh,cover*0.08);
+		float canopy_patch=smoothstep(0.25,0.67,leaf+snow*0.12);
+		// Sloping evergreen boughs must collect snow, not just tiny flat tips.
+		// Undersides remain deep green; light and shadow define snowy crowns.
+		float cap=pigment.a>0.17 ? smoothstep(0.13,0.65,up) : smoothstep(0.22,0.78,up);
+		vec3 leaf_green=pigment.rgb*mix(0.88,1.13,leaf);
+		float crown=winter*cap*(0.54+0.42*canopy_patch);
+		tint=mix(leaf_green,vec3(0.82,0.87,0.87)+(leaf-0.5)*0.09,crown);
+	} else if(roof) {
+		// Distinct white ridges and snow-covered pitched roofs with texture.
+		float roofpatch=smoothstep(0.17,0.65,drift+snow*0.20);
+		vec3 roof_snow=fresh*(0.89+0.11*tex);
+		tint=mix(tint,roof_snow,cover*(0.55+roofpatch*0.39));
+	} else if(path) {
+		tint=mix(tint,fresh,cover*(0.16+snow_patch*0.22));
+	} else if(road) {
+		tint=mix(tint,fresh,cover*0.12);
 	} else if(pigment.a>0.96 && pigment.a<0.995) {
 		// Holiday colors are never painted over by snow.
 	} else if(pigment.a<0.10 || pigment.a>0.21) {
-		tint=mix(tint,fresh,cover*snow_patch*0.12);
+		tint=mix(tint,fresh,cover*snow_patch*0.22);
+	}
+
+	// Wet pavement and roofs retain their grain while darkening and reflecting
+	// a stylized cool sky sheen. Only the appropriate surfaces get specular
+	// highlights; there is no screen copy or expensive planar reflection.
+	float wet=wetness*(1.0-winter)*smoothstep(0.28,0.78,up);
+	ROUGHNESS=0.86;
+	SPECULAR=0.0;
+	if(wet>0.001 && (road || path || roof)){
+		float puddle=smoothstep(0.39,0.68,snow_noise(wp.xz*1.75+vec2(1.3,0.6)));
+		tint*=1.0-wet*(0.19+0.15*puddle);
+		float glance=pow(1.0-clamp(dot(normalize(NORMAL),normalize(VIEW)),0.0,1.0),2.0);
+		tint=mix(tint,vec3(0.50,0.61,0.68),wet*(0.10+0.22*glance)*(0.5+0.5*puddle));
+		ROUGHNESS=mix(0.86,0.23,wet*(0.55+0.45*puddle));
+		SPECULAR=wet*(0.24+0.32*puddle);
+	}
+	// Lightweight drifting cloud shadow, matching the overhead cloud layer.
+	if(cloud_cover>0.04 && dusk<0.98 && pigment.a<0.96){
+		float shade=texture(cloud_map,(wp.xz+vec2(-5.0,3.0))*0.018-cloud_drift).r;
+		shade=smoothstep(mix(0.77,0.30,cloud_cover),mix(0.77,0.30,cloud_cover)+0.17,shade);
+		tint*=1.0-shade*cloud_cover*(1.0-dusk)*0.15;
 	}
 
 	// Decorative fountains/ponds keep a small animated glint, while real
@@ -140,7 +180,6 @@ void fragment(){
 
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
 	ALBEDO=OUTPUT_IS_SRGB ? tint : srgb_to_linear(tint);
-	ROUGHNESS = 0.86;
 	if(pigment.a>0.96 && pigment.a<0.995){
 		float twinkle=0.88+0.12*sin(TIME*2.7+wp.x*4.2+wp.z*3.1);
 		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.32+holiday_glow*2.65)*twinkle;
@@ -165,7 +204,7 @@ func paint(c:int) -> Color:
 		elif c == 0xb0aa91: col.a = 0.205
 		elif c in [0x52565b,0x6c6156]: col.a = 0.22
 		elif c in [0x577139,0x85a352,0x88ac59,0x87a957,0x84a854,0x91b15e,0x709939]: col.a=0.93
-		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,HEDGE]: col.a=0.16
+		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,HEDGE,0x757e44,0x516639,0x8b984f,0xcdd1a5,0x839465,0x456127,0x70883d,0x57742c,0x849b3e,0x354d2a,0x5e7336,0x606a3c,0x93904a]: col.a=0.16
 		elif c in [0x334631,0x42593a,0x577049,0x66774b,0x33542e,0x294c36,0x3e673e,0x5b7849]: col.a=0.18
 		elif c in [0x9f8a62,0x846346,0x6c5038,PATH]: col.a=0.27
 		elif c in [SLATE,0x767735,0x8c8a81,0x65716c]: col.a=0.84
@@ -181,7 +220,14 @@ func face(a:Vector3,b:Vector3,c:Vector3,d:Vector3,col:int):
 	var first := verts.size()
 	var n := (painting.basis.inverse().transposed()*((b-a).cross(c-a))).normalized()
 	for p:Vector3 in [a,b,c,d]:
-		verts.push_back(painting*p)
+		var point:=painting*p
+		verts.push_back(point)
+		var weight:=0.0
+		if wind_height>0.0:
+			var h:=clampf((point.y-wind_root.y)/wind_height,0.0,1.0)
+			weight=h*h*minf(0.085,wind_height*0.075)
+			wind_has_weight=wind_has_weight or weight>0.0
+		wind_vertices.append_array([weight,wind_root.x,wind_root.z,0.0])
 		normals.push_back(n)
 		colors.push_back(paint(col))
 	indices.append_array([first,first+2,first+1])
@@ -231,18 +277,31 @@ func roof(x:float,z:float,y:float,w:float,l:float,h:float,c:int,ridge:=0.55):
 				box(x,z+side*l*(1-t)/2,y+h*t,w*(1-t*(1-ridge)),0.009,0.008,c)
 
 func shrub(x:float,z:float,y:float,r:float,c:int):
+	var saved_height:=wind_height
+	var saved_root:=wind_root
+	# Only actual green shrubs receive a root; decorative snowmen, stones,
+	# hats, flames and snowballs also use this geometry helper.
+	if wind_height<=0.0 and paint(c).a>0.14 and paint(c).a<0.19:
+		wind_root=painting*Vector3(x,y,z)
+		wind_height=r*1.66
 	round_part(x,z,y,r*0.56,r,r*0.68,c,7)
 	round_part(x,z,y+r*0.68,r,r*0.50,r*0.76,c,7)
 	round_part(x,z,y+r*1.44,r*0.50,0,r*0.22,c,7)
+	wind_height=saved_height
+	wind_root=saved_root
 
 func tree(x:float,z:float,s:float,style:int):
 	# The reference tree tiles are leafy deciduous clusters, with textured,
 	# irregular crowns. Match the three source densities rather than conifers.
+	var saved_height:=wind_height
+	var saved_root:=wind_root
 	var trunks:=style+1
 	for t in trunks:
 		var tx:float=x+(0.18*minf(s,1.0)*cos(t*TAU/3.0) if trunks>1 else 0.0)
 		var tz:float=z+(0.18*minf(s,1.0)*sin(t*TAU/3.0) if trunks>1 else 0.0)
 		var h:float=s*(1.0-0.12*t)
+		wind_root=painting*Vector3(tx,0,tz)
+		wind_height=h
 		round_part(tx,tz,0,h*0.045,h*0.021,h*0.64,OAK,7)
 		for j in 7:
 			var level:float=j/7.0
@@ -250,6 +309,8 @@ func tree(x:float,z:float,s:float,style:int):
 			var shift:float=h*0.187*sin(PI*level)
 			var theta:float=j*2.399+t
 			shrub(tx+cos(theta)*shift,tz+sin(theta)*shift,h*(0.24+level*0.48),rr,[0x354c3a,0x425b45,0x546d50,0x687f5c][j%4])
+	wind_height=saved_height
+	wind_root=saved_root
 
 func plot():
 	box(0,0,0,0.986,0.986,0.024,PATH)
@@ -501,9 +562,12 @@ func forestry(v:int):
 		var x:float=-0.35+(i%2)*0.125
 		var z:float=-0.31+floorf(i*0.5)*0.257+0.053*(i%2)
 		var h:float=0.255+0.039*((v+i)%3)
+		wind_root=painting*Vector3(x,0,z)
+		wind_height=h
 		round_part(x,z,0,0.017,0.009,h*0.81,OAK,6)
 		for j in 4:
 			round_part(x,z,h*(0.23+j*0.14),0.104-j*0.016,0.004,h*0.35,[0x334631,0x42593a,0x577049,0x66774b][j],9)
+	wind_height=0.0
 	if v!=0: tree(-0.24,0.326,0.309,0)
 	for i in 3:
 		var x:float=0.251+0.072*i
@@ -543,8 +607,11 @@ func farm(v:int):
 		box(x,0.145,0.017,0.058,0.523,0.009,0x846346)
 		for j in 9:
 			var z:=j*0.055-0.078
+			wind_root=painting*Vector3(x,0.026,z)
+			wind_height=0.028+v*0.025
 			round_part(x,z,0.026,0.023,0.012,0.016+v*0.013,[0x757e44,0x516639,0x8b984f][(i+j)%3],5)
 			if v>0: round_part(x,z,0.04+v*0.012,0.016,0.01,0.012,0xcdd1a5 if v==2 else 0x839465,5)
+			wind_height=0.0
 	for i in [-1,1]:
 		for j in 9: box((j-4)*0.101,0.145+i*0.274,0.012,0.011,0.011,0.055,OAK)
 		for j in 5: box(i*0.404,0.145+(j-2)*0.091,0.012,0.011,0.011,0.055,OAK)
@@ -1161,6 +1228,10 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 	colors.clear()
 	normals.clear()
 	indices.clear()
+	wind_vertices.clear()
+	wind_height=0.0
+	wind_root=Vector3.ZERO
+	wind_has_weight=false
 	painting=Transform3D.IDENTITY
 	if id in [0,42]:
 		var col:int=[0x88ac59,0x87a957,0x84a854,0x91b15e][variant%4]
@@ -1213,12 +1284,15 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 	arrays[Mesh.ARRAY_TEX_UV]=rg
 	arrays[Mesh.ARRAY_TEX_UV2]=ba
 	arrays[Mesh.ARRAY_INDEX]=indices
+	arrays[Mesh.ARRAY_CUSTOM0]=wind_vertices
 	var mesh:=ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	if wind_has_weight:mesh.custom_aabb=mesh.get_aabb().grow(0.10)
 	mesh.surface_set_material(0,mat)
 	cache[key]=mesh
 	verts=PackedVector3Array()
 	colors=PackedColorArray()
 	normals=PackedVector3Array()
 	indices=PackedInt32Array()
+	wind_vertices=PackedFloat32Array()
 	return mesh

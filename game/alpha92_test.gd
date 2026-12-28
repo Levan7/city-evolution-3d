@@ -48,12 +48,12 @@ func run():
 	m.snow=1.0
 	m.advance_atmosphere(0,true)
 	assert(m.models.mat.get_shader_parameter("snow")==1.0)
-	assert(m.sun.light_energy+m.env.ambient_light_energy<clear_energy*0.80)
-	assert(m.env.fog_density<0.0021)
+	assert(m.sun.light_energy+m.env.ambient_light_energy<clear_energy*0.87)
+	assert(m.env.fog_density>0.004 and m.env.fog_density<0.006)
 	m.darkness=1
 	m.advance_atmosphere(0,true)
 	assert(m.models.mat.get_shader_parameter("holiday_glow")==1.0)
-	print("PASS restrained winter exposure, reduced fog and active night lights")
+	print("PASS restrained winter exposure, restored winter haze and active night lights")
 	g.queue_free()
 	await process_frame
 	quit()

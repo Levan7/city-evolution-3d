@@ -18,6 +18,11 @@ var atmosphere_weather:=0.0
 var atmosphere_snow:=0.0
 var atmosphere_rain:=0.0
 var atmosphere_fog:=0.0016
+var atmosphere_wetness:=0.0
+var atmosphere_wind:=0.0
+var atmosphere_clouds:=0.0
+var atmosphere_storm:=0.0
+var storm_fx:=preload("res://scripts/storm_fx.gd").new()
 var atmosphere_initialized:=false
 var previous_view_ms:=-1
 var flight_projection:=Camera3D.PROJECTION_ORTHOGONAL
@@ -75,6 +80,9 @@ func _ready():
 	add_child(sun)
 	add_child(overlays)
 	add_child(winter)
+	add_child(storm_fx)
+	models.mat.set_shader_parameter("cloud_map",storm_fx.noise_texture)
+	models.water_mat.set_shader_parameter("cloud_map",storm_fx.noise_texture)
 	camera.fov=46
 	camera.near=0.035
 	camera.far=820
@@ -207,6 +215,7 @@ func toggle_fly():
 		pitch=clampf(pitch,0.13,1.52)
 		camera.projection=flight_projection
 	keep_in_city()
+	storm_fx.advance(0.0,camera,atmosphere_clouds,atmosphere_storm,atmosphere_darkness,atmosphere_wind,fly)
 
 func projection():
 	if fly: toggle_fly()
@@ -499,25 +508,36 @@ func _overlay(a:Vector2i,b:Vector2i,col:Color):
 func advance_atmosphere(delta:float,immediate:=false):
 	var cloud:float=[0.0,0.30,0.70,1.0,0.52][clampi(weather,0,4)]
 	var rain_target:=1.0 if weather==3 else (0.55 if weather==2 else 0.0)
-	var blend:=1.0 if immediate or not atmosphere_initialized else 1.0-exp(-delta*1.45)
+	var initial:=immediate or not atmosphere_initialized
+	var blend:=1.0 if initial else 1.0-exp(-delta*1.45)
 	atmosphere_initialized=true
 	atmosphere_darkness=lerpf(atmosphere_darkness,darkness,blend)
 	atmosphere_weather=lerpf(atmosphere_weather,cloud,blend)
 	atmosphere_snow=lerpf(atmosphere_snow,snow,blend)
 	atmosphere_rain=lerpf(atmosphere_rain,rain_target,blend)
+	atmosphere_clouds=lerpf(atmosphere_clouds,[0.10,0.55,0.78,0.98,0.66][clampi(weather,0,4)],blend)
+	atmosphere_storm=lerpf(atmosphere_storm,1.0 if weather==3 else (0.42 if weather==2 else 0.0),blend)
+	atmosphere_wind=lerpf(atmosphere_wind,[0.16,0.35,0.62,1.0,0.32][clampi(weather,0,4)],blend)
+	var wet_target:=1.0 if weather==3 else (0.85 if weather==2 else 0.0)
+	# Rain wets surfaces quickly, and they dry gradually after it clears.
+	var wet_blend:=1.0 if initial else 1.0-exp(-delta*(0.42 if wet_target>atmosphere_wetness else 0.055))
+	atmosphere_wetness=lerpf(atmosphere_wetness,wet_target,wet_blend)
 	# Interpolate density itself: multiplying two fading weather factors
 	# otherwise creates a brief fog spike while snow clears.
-	var fog_target:=0.0016+lerpf(0.0042,0.00060,snow)*cloud+0.0001*snow
+	# Bring back the gentle aerial perspective players liked in the old F
+	# camera (Alpha 8 enabled fog only in perspective). Apply it to both views.
+	var fog_target:=0.0016+lerpf(0.0052,0.0024,snow)*cloud+0.0020*snow
 	atmosphere_fog=lerpf(atmosphere_fog,fog_target,blend)
 	var night:=atmosphere_darkness
 	var dusk_amount:=sin(PI*night)
 	# One authored lighting profile for the supported OpenGL renderer.
 	# Lower winter exposure, not a grey overlay: preserve roof, leaf and snow
 	# texture contrast while leaving clear summer lighting close to Alpha 9.3.
-	sun.light_energy=lerpf(lerpf(0.67,0.38,atmosphere_weather)*(1.0-0.16*atmosphere_snow),0.047,night)
+	storm_fx.advance(delta,camera,atmosphere_clouds,atmosphere_storm,night,atmosphere_wind,fly)
+	sun.light_energy=lerpf(lerpf(0.67,0.38,atmosphere_weather)*(1.0-0.09*atmosphere_snow),0.047,night)+storm_fx.flash_strength()*0.10
 	var day_color:=Color("#fff8ed").lerp(Color("#e8eef1"),atmosphere_weather*0.45)
 	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
-	env.ambient_light_energy=lerpf(0.48-0.07*atmosphere_snow,0.20,night)
+	env.ambient_light_energy=lerpf(0.48-0.03*atmosphere_snow-0.08*atmosphere_storm,0.20,night)
 	env.ambient_light_color=Color("#edf3f4").lerp(Color("#e3ecf0"),atmosphere_weather*0.35).lerp(Color("#96afd8"),night)
 	env.background_color=Color("#9dbbd0").lerp(Color("#b8cbd1"),atmosphere_weather*0.62).lerp(Color("#202d48"),night)
 	sun.rotation_degrees=Vector3(-52+24*dusk_amount,-34,0)
@@ -525,9 +545,16 @@ func advance_atmosphere(delta:float,immediate:=false):
 	# Light distant haze, never an opaque grey veil over the nearby town.
 	# Snow remains a material/weather effect independent of camera projection.
 	env.fog_density=atmosphere_fog
-	env.fog_light_color=Color("#cedde0").lerp(env.background_color,0.43).lerp(Color("#273955"),night)
+	env.fog_light_color=Color("#d5e3e5").lerp(env.background_color,0.32).lerp(Color("#758598"),atmosphere_storm*0.53).lerp(Color("#273955"),night)
 	models.mat.set_shader_parameter("dusk",night)
 	models.mat.set_shader_parameter("snow",atmosphere_snow)
+	models.mat.set_shader_parameter("wetness",atmosphere_wetness)
+	models.mat.set_shader_parameter("wind_strength",atmosphere_wind)
+	models.mat.set_shader_parameter("cloud_cover",atmosphere_clouds)
+	models.mat.set_shader_parameter("cloud_drift",storm_fx.drift)
+	models.water_mat.set_shader_parameter("cloud_cover",atmosphere_clouds)
+	models.water_mat.set_shader_parameter("cloud_drift",storm_fx.drift)
+	models.water_mat.set_shader_parameter("dusk",night)
 	models.mat.set_shader_parameter("holiday_glow",smoothstep(0.08,0.8,night))
 	models.water_mat.set_shader_parameter("rain_amount",atmosphere_rain)
 

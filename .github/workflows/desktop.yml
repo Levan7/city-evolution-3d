@@ -69,7 +69,7 @@ jobs:
           ln -s "$HOME/.local/share/godot/export_templates" "$XDG_DATA_HOME/godot/export_templates"
           "$GODOT_EXE" --headless --path game --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/import.log"; then exit 1; fi
-          for test in click_check parity_test civic_test integration hud_test scenarios_test alpha6_test alpha7_test alpha8_test alpha9_test alpha91_test alpha92_test alpha93_test; do
+          for test in click_check parity_test civic_test integration hud_test scenarios_test alpha6_test alpha7_test alpha8_test alpha9_test alpha91_test alpha92_test alpha93_test alpha95_test; do
             timeout 180 "$GODOT_EXE" --headless --path game -s "$test.gd" 2>&1 | tee "$RUNNER_TEMP/$test.log"
             grep -q '^PASS' "$RUNNER_TEMP/$test.log"
             if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/$test.log"; then exit 1; fi
@@ -78,12 +78,22 @@ jobs:
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/visual-test-profile
           CE_TEST_EMPTY_PROFILE: "1"
-          CE_VISUAL_OUTPUT: ${{ runner.temp }}/alpha94-winter.png
+          CE_VISUAL_OUTPUT: ${{ runner.temp }}/alpha95-winter.png
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          timeout 240 xvfb-run -a -s "-screen 0 1280x800x24" "$GODOT_EXE" --path game --rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11 --audio-driver Dummy --resolution 1280x800 -s alpha93_test.gd 2>&1 | tee "$RUNNER_TEMP/alpha94-visual.log"
-          grep -q 'PASS rendered winter, night and shoreline frames' "$RUNNER_TEMP/alpha94-visual.log"
-          if grep -Ei 'SCRIPT ERROR|^ERROR:|shader compilation error|shader error' "$RUNNER_TEMP/alpha94-visual.log"; then exit 1; fi
+          timeout 240 xvfb-run -a -s "-screen 0 1280x800x24" "$GODOT_EXE" --path game --rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11 --audio-driver Dummy --resolution 1280x800 -s alpha93_test.gd 2>&1 | tee "$RUNNER_TEMP/alpha95-visual.log"
+          grep -q 'PASS rendered winter, night and shoreline frames' "$RUNNER_TEMP/alpha95-visual.log"
+          if grep -Ei 'SCRIPT ERROR|^ERROR:|shader compilation error|shader error' "$RUNNER_TEMP/alpha95-visual.log"; then exit 1; fi
+      - name: Render living weather and free-camera winter
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/weather-visual-test-profile
+          CE_TEST_EMPTY_PROFILE: "1"
+          CE_VISUAL_OUTPUT: ${{ runner.temp }}/alpha95-weather.png
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          timeout 240 xvfb-run -a -s "-screen 0 1280x800x24" "$GODOT_EXE" --path game --rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11 --audio-driver Dummy --resolution 1280x800 -s alpha95_test.gd 2>&1 | tee "$RUNNER_TEMP/alpha95-weather.log"
+          grep -q 'PASS rendered winter flight and storm frames' "$RUNNER_TEMP/alpha95-weather.log"
+          if grep -Ei 'SCRIPT ERROR|^ERROR:|shader compilation error|shader error' "$RUNNER_TEMP/alpha95-weather.log"; then exit 1; fi
       - name: Export Linux release
         run: |
           mkdir -p "$RUNNER_TEMP/linux-export"
@@ -102,7 +112,7 @@ jobs:
           curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool.AppImage"
           curl --fail --location --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$RUNNER_TEMP/runtime-x86_64"
           chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
-          image="linux-release/CityEvolution-39-Godot3D-Alpha9.4-Linux-x86_64.AppImage"
+          image="linux-release/CityEvolution-39-Godot3D-Alpha9.5-Linux-x86_64.AppImage"
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool.AppImage" --no-appstream --runtime-file "$RUNNER_TEMP/runtime-x86_64" "$RUNNER_TEMP/CityEvolution3D.AppDir" "$image"
           chmod +x "$image"
           test -s "$image"
@@ -118,7 +128,7 @@ jobs:
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-39-Godot3D-Alpha9.4-Linux-AppImage
+          name: CityEvolution-39-Godot3D-Alpha9.5-Linux-AppImage
           path: linux-release/
           if-no-files-found: error
 
@@ -129,7 +139,7 @@ jobs:
           name: Linux-build-diagnostics
           path: |
             ${{ runner.temp }}/*.log
-            ${{ runner.temp }}/alpha94-winter*.png
+            ${{ runner.temp }}/alpha95-*.png
           if-no-files-found: ignore
   windows:
     runs-on: windows-latest
@@ -179,7 +189,7 @@ jobs:
           & $env:GODOT_EXE --headless --path game --import
           if ($LASTEXITCODE -ne 0) { throw 'Godot import failed' }
           $env:CE_TEST_EMPTY_PROFILE = "1"
-          foreach ($script in @('click_check.gd','parity_test.gd','civic_test.gd','integration.gd','hud_test.gd','scenarios_test.gd','alpha6_test.gd','alpha7_test.gd','alpha8_test.gd','alpha9_test.gd','alpha91_test.gd','alpha92_test.gd','alpha93_test.gd')) {
+          foreach ($script in @('click_check.gd','parity_test.gd','civic_test.gd','integration.gd','hud_test.gd','scenarios_test.gd','alpha6_test.gd','alpha7_test.gd','alpha8_test.gd','alpha9_test.gd','alpha91_test.gd','alpha92_test.gd','alpha93_test.gd','alpha95_test.gd')) {
             & $env:GODOT_EXE --headless --path game -s $script 2>&1 | Tee-Object -FilePath "$script.log"
             if ($LASTEXITCODE -ne 0 -or !(Select-String "$script.log" -Pattern '^PASS') -or (Select-String "$script.log" -Pattern 'SCRIPT ERROR|^ERROR:')) { throw "$script failed" }
           }
@@ -202,7 +212,7 @@ jobs:
           if ($proc.ExitCode -ne 0 -or !(Select-String $log -Pattern 'Title ready') -or (Select-String $log -Pattern 'SCRIPT ERROR|^ERROR:')) { throw 'Exported EXE startup failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-39-Godot3D-Alpha9.4-Windows
+          name: CityEvolution-39-Godot3D-Alpha9.5-Windows
           path: windows-release/
       - name: Upload Windows diagnostics
         if: always()

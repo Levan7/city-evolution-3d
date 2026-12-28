@@ -258,7 +258,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.4",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.5",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -742,6 +742,7 @@ func _prepare_city_view() -> void:
 	map.districts = engine.districts()
 	map.darkness = float(stats.darkness) / 1000.0
 	map.winter.reset()
+	map.storm_fx.reset()
 	map.atmosphere_initialized=false
 	map.previous_view_ms=-1
 	_apply_sky()
@@ -1155,7 +1156,7 @@ func _apply_sky() -> void:
 	map.people_visible=stats.get("pedestrians",true)
 	weather_layer.weather = stats.weather
 	weather_layer.visual_time = stats.time
-	weather_layer.lightning = stats.flash >= 0
+	weather_layer.lightning = stats.flash >= 0 and reference.visible
 	weather_layer.queue_redraw()
 	if stats.weather != previous_weather:
 		previous_weather = stats.weather
@@ -1164,6 +1165,7 @@ func _apply_sky() -> void:
 			rain.play()
 	if stats.flash >= 0 and stats.flash != last_flash:
 		last_flash = stats.flash
+		map.storm_fx.strike(int(stats.flash),map.focus,map.map_size,map.camera)
 		_effect("Thunder.wav", -13.0)
 
 
