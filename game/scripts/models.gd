@@ -35,6 +35,7 @@ uniform sampler2D cobbles_texture : source_color, repeat_enable, filter_linear_m
 uniform sampler2D wood_texture : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D redroof_texture : source_color, repeat_enable, filter_linear_mipmap;
 uniform float dusk = 0.0;
+uniform float holiday_glow = 0.0;
 varying float up;
 varying vec3 wp;
 varying float powered;
@@ -65,25 +66,38 @@ void fragment(){
 	if(pigment.a>0.25 && pigment.a<0.29) tex=0.66+texture(cobbles_texture,uv*0.48).r*0.75;
 	if(pigment.a>0.29 && pigment.a<0.39) tex=0.72+dot(texture(wood_texture,uv).rgb,vec3(0.3,0.5,0.2))*0.65;
 	tint*=tex;
-	// Work in display colour until the final output conversion. Snow settles
-	// mainly on the meadow. Keep vehicle paths, timber and roofing legible.
-	float cover = smoothstep(0.48,0.95,up)*snow;
+	// Wind-blown drift patches track world position, not tile/instance boundaries.
+	float drift = texture(grass_texture,wp.xz*0.37+vec2(0.13,0.71)).g;
+	float speckle = texture(grass_texture,(wp.xz+wp.yy*0.28)*3.4).r;
+	float cover = smoothstep(0.23,0.86,up) * smoothstep(0.08,0.70,snow);
+	float patch = smoothstep(0.15,0.68,drift + snow*0.24);
+	vec3 fresh = vec3(0.87,0.90,0.91) + (grain-0.5)*0.14;
 	if (pigment.a>0.90 && pigment.a<0.96) {
-		vec3 frost = vec3(0.78,0.83,0.81) + (grain-0.5)*0.36;
-		tint=mix(tint,frost,0.67*cover);
+		tint=mix(tint,fresh,cover*(0.63+0.34*patch));
 	} else if(pigment.a>0.195 && pigment.a<0.215) {
 		tint=mix(tint,vec3(0.70,0.70,0.63),0.24*grain);
-		tint=mix(tint,vec3(0.79,0.82,0.79),cover*0.42);
+		tint=mix(tint,fresh,cover*patch*0.48);
 	} else if(pigment.a>0.14 && pigment.a<0.19) {
-		float detail = texture(grass_texture,(wp.xz+wp.yy*0.65)*0.95).r;
-		tint=tint*(0.79+0.51*detail);
-		tint=mix(tint,vec3(0.65,0.72,0.69),snow*(0.12+0.18*detail+0.11*max(0.0,up)));
-	} else {
-		float retention = pigment.a<0.59 ? 0.015 : (pigment.a<0.9 ? 0.19 : 0.085);
-		if(pigment.a>0.40 && pigment.a<0.49) retention=0.165;
-		if(pigment.a>0.25 && pigment.a<0.29) retention=0.29;
-		tint=mix(tint,vec3(0.76,0.80,0.78),cover*retention);
+		// Crown tops hold snow; the shaded undersides retain evergreen colour.
+		float leaf=texture(grass_texture,(wp.xz+wp.yy*0.65)*1.4).r;
+		tint*=0.81+0.46*leaf;
+		float crown=smoothstep(0.03,0.72,up)*smoothstep(0.14,0.68,leaf+snow*0.24);
+		tint=mix(tint,fresh,snow*crown*0.92);
+	} else if(pigment.a>0.59 && pigment.a<0.89) {
+		// Roof ridges and shallow slopes collect snow, steep walls keep the texture.
+		float roofpatch=smoothstep(0.12,0.70,drift*0.7+speckle*0.3+snow*0.25);
+		tint=mix(tint,fresh,cover*roofpatch*(pigment.a>0.80?0.93:0.88));
+	} else if(pigment.a>0.25 && pigment.a<0.29) {
+		tint=mix(tint,fresh,cover*patch*0.37);
+	} else if(pigment.a>0.4 && pigment.a<0.49) {
+		// Plowed roads keep a mostly clear surface, including in deep winter.
+		tint=mix(tint,fresh,cover*0.12);
+	} else if(pigment.a>0.96 && pigment.a<0.995) {
+		// Holiday bulbs are never painted over by snow.
+	} else if(pigment.a<0.10 || pigment.a>0.21) {
+		tint=mix(tint,fresh,cover*patch*0.22);
 	}
+
 	if(pigment.a>0.10 && pigment.a<0.14 && water_detail>0.5) {
 		float clock = TIME * (1.0 + water_weather * 0.55);
 		// World-space waves stay continuous across tile and chunk boundaries.
@@ -123,7 +137,10 @@ void fragment(){
 	if (!OUTPUT_IS_SRGB) { tint=pow(tint,vec3(2.2)); }
 	ALBEDO=tint;
 	ROUGHNESS = 0.86;
-	if(pigment.a>0.49 && pigment.a<0.59 && powered>0.5){
+	if(pigment.a>0.96 && pigment.a<0.995){
+		float twinkle=0.88+0.12*sin(TIME*2.7+wp.x*4.2+wp.z*3.1);
+		EMISSION = pow(pigment.rgb,vec3(2.2))*(0.55+holiday_glow*2.4)*twinkle;
+	} else if(pigment.a>0.49 && pigment.a<0.59 && powered>0.5){
 		EMISSION = vec3(1.,0.60,0.23)*smoothstep(0.22,0.92,dusk)*1.25;
 	}
 }
@@ -135,14 +152,15 @@ void fragment(){
 func paint(c:int) -> Color:
 	if not palette.has(c):
 		var col := Color.hex((c<<8)|255)
-		if c == GLASS: col.a = 0.55
+		if c in [0xff735d,0xffdc86,0x78e9b4,0x82c8ff,0xffb8d1]: col.a = 0.98
+		elif c == GLASS: col.a = 0.55
 		elif c == 0x3c66a5: col.a = 0.12
 		elif c == 0xb0aa91: col.a = 0.205
 		elif c in [0x52565b,0x6c6156]: col.a = 0.22
 		elif c in [0x577139,0x85a352,0x88ac59,0x87a957,0x84a854,0x91b15e,0x709939]: col.a=0.93
-		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,0x334631,0x42593a,0x577049,0x66774b]: col.a=0.16
+		elif c in [0x354c3a,0x425b45,0x546d50,0x687f5c,0x334631,0x42593a,0x577049,0x66774b,HEDGE,0x33542e,0x294c36,0x3e673e,0x5b7849]: col.a=0.16
 		elif c in [0x9f8a62,0x846346,0x6c5038,PATH]: col.a=0.27
-		elif c==SLATE: col.a=0.84
+		elif c in [SLATE,0x767735,0x8c8a81,0x65716c]: col.a=0.84
 		elif c==TERRACOTTA: col.a=0.64
 		elif c in [0xb16c50,0xb16a4c,0xb7503d,0xa44831]: col.a=0.74
 		elif c==0x66666a: col.a=0.44
@@ -912,6 +930,30 @@ func rail_vehicle(id:int):
 			for j in 4:box(-0.25+j*0.065,side*0.107,0.216,0.027,0.006,0.045,SLATE)
 		round_part(-0.05,0,0.28,0.023,0.023,0.031,base_col,8)
 
+# A thin 3D timber/metal cable segment, with an orthonormal frame.
+func rod(a:Vector3,b:Vector3,w:float,col:int):
+	var d:=b-a
+	if d.length_squared()<0.000001:return
+	var save:=painting
+	var axis:=d.normalized()
+	var right:=axis.cross(Vector3.FORWARD).normalized()
+	if right.length_squared()<0.01:right=axis.cross(Vector3.RIGHT).normalized()
+	painting=save*Transform3D(Basis(right,axis,right.cross(axis)),a)
+	box(0,0,0,w,w,d.length(),col)
+	painting=save
+
+const FESTIVE_COLORS:=[0xff735d,0xffdc86,0x78e9b4,0x82c8ff,0xffb8d1]
+
+func holiday_string(a:Vector3,b:Vector3,sag:float,count:int,style:int):
+	var prev:=a
+	for i in range(1,count+1):
+		var t:=float(i)/count
+		var at:=a.lerp(b,t)-Vector3.UP*(sin(t*PI)*sag)
+		rod(prev,at,0.008,0x294c36)
+		if i<count:
+			round_part(at.x,at.z,at.y-0.029,0.014,0.009,0.029,FESTIVE_COLORS[(i+style)%5],7)
+		prev=at
+
 func effect_model(id:int,v:int):
 	if id==408:
 		for j in 3:
@@ -949,19 +991,128 @@ func effect_model(id:int,v:int):
 			round_part(sin(a)*0.085,cos(a)*0.085,0,0.055,0.012,0.19+0.06*sin(v*0.8+j),0xe56b23,7)
 			round_part(sin(a)*0.085,cos(a)*0.085,0,0.034,0.008,0.12+0.04*cos(j+v),0xffc45c,7)
 	elif id==403:
-		round_part(0,0,0,0.055,0.035,0.35,OAK,8)
-		for j in 4:
-			var radius:=0.22-j*0.04
-			round_part(0,0,0.08+j*0.12,radius,0.025,0.23,0x33542e,12)
-			for k in 10:
-				var a:=TAU*k/10+j*0.3
-				round_part(radius*cos(a)*0.84,radius*sin(a)*0.84,0.11+j*0.12,0.012,0.012,0.022,[0xf9cc59,0xb92e33,0x509db8,0xf5dca5][(j+k)%4],6)
-		round_part(0,0,0.65,0.033,0,0.07,GOLD,8)
+		# Layered evergreen, spiral lights and a gold star; gifts at its foot.
+		round_part(0,0,0,0.046,0.034,0.20,OAK,9)
+		for j in 5:
+			var r:=0.25-j*0.043
+			round_part(0,0,0.065+j*0.118,r,0.021,0.23,[0x294c36,0x33542e,0x3e673e,0x33542e,0x5b7849][j],15)
+			for k in 12:
+				var a:=TAU*k/12+j*0.5
+				round_part(r*cos(a)*0.93,r*sin(a)*0.93,0.087+j*0.118,0.014,0.014,0.026,FESTIVE_COLORS[(j+k+v)%5],7)
+				if k%3==0: shrub(r*cos(a)*0.82,r*sin(a)*0.82,0.125+j*0.118,0.02,0xb7503d)
+		# Four-point luminous star, from all viewing angles.
+		round_part(0,0,0.742,0.012,0.044,0.044,0xffdc86,8)
+		round_part(0,0,0.786,0.044,0,0.055,0xffdc86,8)
+		for i in 3:
+			var x:float=(i-1)*0.12
+			box(x,0.19,0.018,0.10,0.09,0.078,[0xaf4e3e,0x426b59,0xc3a25e][i])
+			box(x,0.19,0.097,0.020,0.095,0.007,0xffdc86)
+			box(x,0.19,0.098,0.11,0.020,0.008,0xffdc86)
 	elif id==404:
+		# Garland on two low posts, used at visible building entrances.
+		for end in [-1,1]:
+			box(end*0.33,0,0,0.028,0.028,0.27,OAK)
+			shrub(end*0.33,0,0.26,0.033,0x33542e)
+		for k in 15:
+			var t:=k/14.0
+			shrub(lerpf(-0.33,0.33,t),0,0.24-sin(t*PI)*0.045,0.023,0x33542e)
+		holiday_string(Vector3(-0.33,0.267,0.012),Vector3(0.33,0.267,0.012),0.05,15,v)
+	elif id==410:
+		# Arched festoon across a road: poles on the shoulders, clear of traffic.
 		for side in [-1,1]:
-			for j in 7:
-				var x:= (j-3)*0.09
-				box(x,side*0.32,0.37,0.023,0.023,0.022,[0xffb954,0xd95244,0x59ab74,0x7ac5f0][j%4])
+			round_part(side*0.425,0,0.035,0.037,0.024,0.055,STONE,9)
+			box(side*0.425,0,0.086,0.025,0.025,0.72,0x4a4438)
+			box(side*0.425,0,0.805,0.064,0.064,0.050,0xffdc86)
+		holiday_string(Vector3(-0.425,0.82,0),Vector3(0.425,0.82,0),0.09,12,v)
+	elif id==411:
+		# Snowman: rounded body, scarf, carrot, coal and top hat.
+		shrub(0,0,0,0.13,0xe4edf1)
+		shrub(0,0,0.165,0.10,0xeaf2f4)
+		shrub(0,0,0.29,0.075,0xf2f5f3)
+		round_part(0,0,0.285,0.092,0.081,0.028,0xb7503d,12)
+		box(0.054,0.07,0.246,0.034,0.018,0.066,0xb7503d)
+		for x in [-0.031,0.031]: shrub(x,0.064,0.358,0.011,0x302a28)
+		box(0,0.081,0.326,0.022,0.061,0.021,0xdf7b35)
+		for y in [0.20,0.24]: shrub(0,0.094,y,0.009,0x302a28)
+		for side in [-1,1]: rod(Vector3(side*0.076,0.228,0),Vector3(side*0.20,0.30,0.016),0.017,OAK)
+		round_part(0,0,0.41,0.091,0.091,0.019,0x3b3c3f,12)
+		round_part(0,0,0.43,0.057,0.054,0.08,0x3b3c3f,12)
+	elif id==412:
+		# A small decorated street lantern (visible by day, glowing at night).
+		round_part(0,0,0.03,0.039,0.025,0.053,STONE,8)
+		box(0,0,0.08,0.024,0.024,0.49,0x4a4438)
+		box(0,0,0.57,0.073,0.073,0.077,0xffdc86)
+		roof(0,0,0.65,0.102,0.102,0.044,0x4a4438,0.0)
+	elif id==413:
+		# Children in winter clothing, articulated poses exchanging a snowball.
+		var coat:int=0x477caa if v<8 else 0xaf4e3e
+		var phase:=v%8
+		for side in [-1,1]:
+			box(side*0.037,0,0,0.053,0.078,0.12,0x394049)
+		box(0,0,0.11,0.14,0.105,0.145,coat)
+		shrub(0,0,0.25,0.054,0xd9b089)
+		round_part(0,0,0.334,0.061,0.047,0.038,0xffdc86 if v<8 else 0xb7503d,10)
+		for side in [-1,1]:
+			rod(Vector3(side*0.067,0.23,0),Vector3(side*0.11,0.18+0.07*sin(phase*TAU/8+side),0.07),0.041,coat)
+	elif id==414:
+		# Santa's sleigh, runners, presents, driver and four galloping reindeer.
+		for side in [-1,1]:
+			box(-0.68,side*0.18,0.025,0.95,0.035,0.035,GOLD)
+			rod(Vector3(-0.20,0.04,side*0.18),Vector3(-0.08,0.14,side*0.18),0.034,GOLD)
+		box(-0.68,0,0.10,0.82,0.43,0.20,0xaf4e3e)
+		box(-1.03,0,0.25,0.10,0.43,0.25,0xb7503d)
+		for i in 4: box(-0.87+i%2*0.15,(i/2-0.5)*0.11,0.31,0.13,0.13,0.13,FESTIVE_COLORS[i])
+		box(-0.35,0,0.28,0.19,0.22,0.24,0xb7503d)
+		shrub(-0.35,0,0.51,0.085,0xd9b089)
+		shrub(-0.30,0,0.49,0.082,0xf2f5f3)
+		round_part(-0.35,0,0.62,0.096,0.01,0.15,0xaf4e3e,9)
+		shrub(-0.35,0,0.76,0.026,0xf2f5f3)
+		for index in 4:
+			var x:=0.47+floori(index/2.0)*0.67
+			var z:=(-0.24 if index%2==0 else 0.24)
+			box(x,z,0.25,0.43,0.16,0.20,0x8d6443)
+			rod(Vector3(x+0.15,0.40,z),Vector3(x+0.27,0.63,z),0.11,0x8d6443)
+			box(x+0.32,z,0.58,0.20,0.11,0.11,0xa47a50)
+			for side in [-1,1]:
+				rod(Vector3(x+0.26,0.65,z+side*0.038),Vector3(x+0.19,0.82,z+side*0.10),0.018,IVORY)
+				rod(Vector3(x+0.19,0.82,z+side*0.10),Vector3(x+0.31,0.86,z+side*0.12),0.015,IVORY)
+				for end in [-1,1]:
+					var swing:float=sin(v*TAU/8+side+index)*0.13*end
+					rod(Vector3(x+end*0.14,0.29,z+side*0.055),Vector3(x+end*0.14+swing,0.06,z+side*0.07),0.033,0x805839)
+			rod(Vector3(-0.24,0.34,z),Vector3(x+0.10,0.36,z),0.013,0x594438)
+			if index==2:shrub(x+0.43,z,0.614,0.023,0xff735d)
+	elif id==415:
+		# Strings follow the actual facade/eaves of each house/market model.
+		if v in [4,36]:
+			holiday_string(Vector3(-0.36,0.153,0.405),Vector3(-0.08,0.153,0.405),0.017,8,v)
+			holiday_string(Vector3(0.01,0.153,0.410),Vector3(0.26,0.153,0.410),0.017,8,v)
+		elif v==38:
+			for x in [-0.19,0.19]:holiday_string(Vector3(x-0.155,0.161,0.406),Vector3(x+0.155,0.161,0.406),0.017,9,v)
+		elif v in [37,39,40]:
+			var y:=0.055+(3 if v==40 else 2)*0.113
+			for x in [-0.215,0.0,0.215]:holiday_string(Vector3(x-0.11,y,0.430),Vector3(x+0.11,y,0.430),0.015,7,v)
+		elif v in [6,53,54]:
+			for x in [-0.23,0.19]:holiday_string(Vector3(x-0.17,0.285,0.378),Vector3(x+0.17,0.285,0.378),0.022,10,v)
+			holiday_string(Vector3(-0.4,0.285,-0.038),Vector3(-0.06,0.285,-0.038),0.022,10,v)
+		elif v==14:
+			holiday_string(Vector3(-0.052,0.133,0.039),Vector3(0.122,0.133,0.039),0.010,7,v)
+		elif v in [62,107]:
+			holiday_string(Vector3(-0.35,0.427,0.284),Vector3(0.35,0.427,0.284),0.035,15,v)
+		elif v in [108,207]:
+			for x in [-0.29,0.29]:holiday_string(Vector3(x-0.13,0.365,0.32),Vector3(x+0.13,0.365,0.32),0.02,8,v)
+		elif v in [109,110]:
+			holiday_string(Vector3(-0.335,0.445,0.37),Vector3(0.335,0.445,0.37),0.035,15,v)
+		elif v in [64,65,66,103]:
+			var y:=0.055+(4 if v==103 else 6)*0.16
+			for side in [-1,1]:holiday_string(Vector3(-0.305,y,side*0.285),Vector3(0.305,y,side*0.285),0.035,15,v)
+		elif v==104:
+			for j in 3:
+				var w:=0.68-j*0.184
+				var y:=0.045+j*0.444+3*0.148
+				holiday_string(Vector3(-w*0.5,y,w*0.5+0.012),Vector3(w*0.5,y,w*0.5+0.012),0.025,10,v+j)
+		else:
+			var y:=0.26 if v==101 else 0.46
+			for side in [-1,1]:holiday_string(Vector3(-0.35,y,side*0.289),Vector3(0.35,y,side*0.289),0.035,15,v)
 	elif id==405:
 		box(0,0,0.03,0.9,0.10,0.10,0xe9e6d6)
 		round_part(0.40,0,0.03,0.050,0.02,0.1,0xe9e6d6,10)

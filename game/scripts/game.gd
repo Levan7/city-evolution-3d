@@ -153,7 +153,7 @@ func _ready() -> void:
 	add_child(sound)
 	add_child(rain)
 	add_child(music)
-	rain.volume_db = -23.0 + _gain(effects_volume)
+	rain.volume_db = -23.0 + _effect_gain(effects_volume)
 	rain.finished.connect(func():
 		if audio_available and active and sound_on and previous_weather in [2, 3]:
 			rain.play())
@@ -251,7 +251,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 8",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -716,6 +716,7 @@ func _show_error(title_text: String, message: String) -> void:
 
 func _prepare_city_view() -> void:
 	reference.hide()
+	engine.advance(0,0) # establish the live holiday state before the first render
 	stats = engine.snapshot()
 	_refresh_catalogue(false)
 	map.map_size = stats.size
@@ -733,6 +734,12 @@ func _prepare_city_view() -> void:
 	map.survey_group = 0
 	map.districts = engine.districts()
 	map.darkness = float(stats.darkness) / 1000.0
+	map.winter.reset()
+	map.atmosphere_initialized=false
+	map.previous_view_ms=-1
+	_apply_sky()
+	map.advance_atmosphere(0.0,true)
+	weather_layer.reset_weather()
 
 
 func _enter_city() -> void:
@@ -989,6 +996,7 @@ func _process(delta: float) -> void:
 	if loading_city or not active:
 		return
 	weather_layer.holiday_tick(delta)
+	_update_rain_fade()
 	fps_sample_elapsed+=delta
 	if fps_sample_elapsed>=0.25:
 		fps_sample_elapsed=0
@@ -1083,6 +1091,16 @@ func _apply_shadow_quality():
 	map.sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if shadow_quality==1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	map.sun.directional_shadow_max_distance=65 if shadow_quality==1 else 90
 
+func _update_rain_fade():
+	if not audio_available or not sound_on:
+		if rain.playing:rain.stop()
+		return
+	var fade:float=weather_layer.rain_opacity
+	if fade>0.01 or weather_layer.weather in [2,3]:
+		if not rain.playing:rain.play()
+		rain.volume_db=-23.0+_effect_gain(effects_volume)+linear_to_db(maxf(fade,0.0001))
+	elif rain.playing:rain.stop()
+
 func _apply_sky() -> void:
 	map.darkness = float(stats.darkness) / 1000.0
 	map.mayor_zone_start=stats.mayor_zone_start
@@ -1094,16 +1112,16 @@ func _apply_sky() -> void:
 	map.visual_time = stats.time
 	map.weather = stats.weather
 	map.festive=stats.get("holiday",false)
+	map.people_visible=stats.get("pedestrians",true)
 	weather_layer.weather = stats.weather
 	weather_layer.visual_time = stats.time
 	weather_layer.lightning = stats.flash >= 0
 	weather_layer.queue_redraw()
 	if stats.weather != previous_weather:
 		previous_weather = stats.weather
-		if audio_available and sound_on and previous_weather in [2, 3]:
+		if audio_available and sound_on and previous_weather in [2, 3] and not rain.playing:
+			rain.volume_db=-80.0
 			rain.play()
-		else:
-			rain.stop()
 	if stats.flash >= 0 and stats.flash != last_flash:
 		last_flash = stats.flash
 		_effect("Thunder.wav", -13.0)
@@ -1155,6 +1173,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if map.fly and event.keycode in [KEY_F,KEY_ESCAPE]:
 			map.toggle_fly()
+			_notice("City camera restored")
 			return
 		if event.keycode == KEY_CTRL and build_drag:
 			route_y_first=not route_y_first
@@ -1774,6 +1793,11 @@ func _install_output_limiter():
 func _gain(level: int) -> float:
 	return -80.0 if level == 0 else linear_to_db(level / 100.0)
 
+func _effect_gain(level: int) -> float:
+	# Reduce all effects by 7% in linear amplitude, about -0.63 dB.
+	# Retain the existing user-set volume and do not affect music.
+	return -80.0 if level == 0 else linear_to_db(level / 100.0 * 0.93)
+
 
 func _next_music() -> void:
 	track = (track+1)%playlist.size()
@@ -1819,7 +1843,7 @@ func _notification(what: int) -> void:
 func _effect(file: String, volume: float) -> void:
 	if audio_available and sound_on:
 		sound.stream = art_stream("sounds/" + file)
-		sound.volume_db = volume + _gain(effects_volume)
+		sound.volume_db = volume + _effect_gain(effects_volume)
 		if sound.stream:
 			sound.play()
 

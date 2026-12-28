@@ -833,6 +833,7 @@ public:
                 if(auto* home=dynamic_cast<const Residence*>(c)) {
                     if(kind!=GROUP_USED && home->housingForm) kind=home->housingAppearance().group;
                     flags=home->hasElectricity();
+                    if(c->point==p && home->local_population>0) flags|=4096; // seasonal children; visual-only
                 } else flags=c->commodityCount[STUFF_LOVOLT]>0;
                 if(c->point==p) {
                     if(const auto* f=dynamic_cast<const Commune*>(c); f && (f->last_month_output>0 || f->monthly_stuff_made>0)) flags|=64;

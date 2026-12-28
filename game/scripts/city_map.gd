@@ -11,6 +11,19 @@ var snow:=0.0
 var visual_time:=0
 var weather:=0
 var festive:=false
+var people_visible:=true
+var winter:=preload("res://scripts/winter.gd").new()
+var atmosphere_darkness:=0.0
+var atmosphere_weather:=0.0
+var atmosphere_snow:=0.0
+var atmosphere_rain:=0.0
+var atmosphere_initialized:=false
+var previous_view_ms:=-1
+var flight_projection:=Camera3D.PROJECTION_ORTHOGONAL
+var flight_distance:=19.0
+var flight_start_position:=Vector3.ZERO
+var flight_start_focus:=Vector3.ZERO
+var flight_start_basis:=Basis.IDENTITY
 var hide_buildings:=false
 var layer:=0
 var hover:=INVALID_TILE
@@ -60,6 +73,7 @@ func _ready():
 	last_height=get_viewport().get_visible_rect().size.y
 	add_child(sun)
 	add_child(overlays)
+	add_child(winter)
 	camera.fov=46
 	camera.near=0.035
 	camera.far=820
@@ -169,10 +183,7 @@ func _sync():
 		var ortho:=camera.projection==Camera3D.PROJECTION_ORTHOGONAL
 		var back:=distance if not ortho else maxf(distance,6.0+distance*0.425/tan(pitch))
 		camera.position=focus+basis3.z*back
-		env.fog_enabled=not ortho
 		camera.size=distance*0.85
-	if map_size>0:
-		env.fog_density=0.0023+0.005*float(weather>0)
 
 func _exit_tree():
 	if fly: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -181,11 +192,19 @@ func toggle_fly():
 	fly=not fly
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if fly else Input.MOUSE_MODE_VISIBLE
 	if fly:
-		env.fog_enabled=true
+		flight_projection=camera.projection
+		flight_distance=distance
+		flight_start_position=camera.position
+		flight_start_focus=focus
+		flight_start_basis=camera.basis
 		camera.projection=Camera3D.PROJECTION_PERSPECTIVE
 	else:
-		distance=clampf(camera.position.distance_to(focus),1.4,115)
+		# Restore the original projection, and avoid a zoom jump on F/F.
+		var unmoved:=camera.position.is_equal_approx(flight_start_position) and camera.basis.is_equal_approx(flight_start_basis)
+		if unmoved:focus=flight_start_focus
+		distance=flight_distance if unmoved else clampf(camera.position.distance_to(focus),1.4,maxf(115.0,map_size*1.6))
 		pitch=clampf(pitch,0.13,1.52)
+		camera.projection=flight_projection
 	keep_in_city()
 
 func projection():
@@ -280,6 +299,9 @@ func mark_dirty():
 	dirty=true
 
 func first_view_sprites() -> Array[String]:
+	winter.reset()
+	atmosphere_initialized=false
+	previous_view_ms=-1
 	clear_chunks()
 	last_update=-1000
 	last_region=Rect2i()
@@ -467,21 +489,43 @@ func _overlay(a:Vector2i,b:Vector2i,col:Color):
 	tile.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	overlays.add_child(tile)
 
+# Keep fog, sun colour and snow identical for the same climate regardless
+# of projection or camera movement. Fade presentation only; native time and
+# weather remain authoritative. A loaded city starts at its actual climate.
+func advance_atmosphere(delta:float,immediate:=false):
+	var cloud:float=[0.0,0.30,0.70,1.0,0.52][clampi(weather,0,4)]
+	var rain_target:=1.0 if weather==3 else (0.55 if weather==2 else 0.0)
+	var blend:=1.0 if immediate or not atmosphere_initialized else 1.0-exp(-delta*1.45)
+	atmosphere_initialized=true
+	atmosphere_darkness=lerpf(atmosphere_darkness,darkness,blend)
+	atmosphere_weather=lerpf(atmosphere_weather,cloud,blend)
+	atmosphere_snow=lerpf(atmosphere_snow,snow,blend)
+	atmosphere_rain=lerpf(atmosphere_rain,rain_target,blend)
+	var night:=atmosphere_darkness
+	var dusk_amount:=sin(PI*night)
+	sun.light_energy=lerpf(lerpf(0.77,0.47,atmosphere_weather),0.055,night)
+	var day_color:=Color("#fff8e8").lerp(Color("#d6e4ed"),atmosphere_weather*0.56)
+	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
+	env.ambient_light_energy=lerpf(0.55,0.23,night)
+	env.ambient_light_color=Color("#edf3f4").lerp(Color("#d9e7ed"),atmosphere_weather*0.55).lerp(Color("#96afd8"),night)
+	env.background_color=Color("#9dbbd0").lerp(Color("#b8cbd1"),atmosphere_weather*0.62).lerp(Color("#202d48"),night)
+	sun.rotation_degrees=Vector3(-52+24*dusk_amount,-34,0)
+	env.fog_enabled=true
+	env.fog_density=0.0016+0.0068*atmosphere_weather+0.0014*atmosphere_snow
+	env.fog_light_color=Color("#cedde0").lerp(env.background_color,0.43).lerp(Color("#273955"),night)
+	models.mat.set_shader_parameter("dusk",night)
+	models.mat.set_shader_parameter("snow",atmosphere_snow)
+	models.mat.set_shader_parameter("holiday_glow",smoothstep(0.08,0.8,night))
+	models.mat.set_shader_parameter("water_weather",atmosphere_rain)
+
 func update_view():
 	if not visible or map_size<=0:return
 	if is_instance_valid(property_overlay):property_overlay.visible=property_view
 	var t:=Time.get_ticks_msec()
-	var dusk_amount:=sin(PI*darkness)
-	sun.light_energy=lerpf(0.77 if weather<2 else 0.49,0.055,darkness)
-	sun.light_color=Color("#fff8e8").lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),darkness)
-	env.ambient_light_energy=lerpf(0.56,0.21,darkness)
-	env.ambient_light_color=Color("#eef4f6").lerp(Color("#96afd8"),darkness)
-	env.background_color=Color("#9dbbd0").lerp(Color("#202d48"),darkness)
-	sun.rotation_degrees=Vector3(-52+24*dusk_amount,-34,0)
-	env.fog_light_color=env.background_color
-	models.mat.set_shader_parameter("dusk",darkness)
-	models.mat.set_shader_parameter("snow",snow)
-	models.mat.set_shader_parameter("water_weather",1.0 if weather==3 else (0.55 if weather==2 else 0.0))
+	var delta:=0.0 if previous_view_ms<0 else clampf((t-previous_view_ms)/1000.0,0.0,0.25)
+	previous_view_ms=t
+	advance_atmosphere(delta)
+
 	models.mat.set_shader_parameter("water_detail",0.0 if camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<8.0 else 1.0)
 	var far_view:=not fly and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<=8.0 and is_instance_valid(overview)
 	if distant_overview!=far_view:
@@ -494,6 +538,8 @@ func update_view():
 		last_actor=-1000
 		last_region=Rect2i()
 	if is_instance_valid(overview):
+		# Preserve the readability of the simplified strategic map at extreme zoom.
+		overview.material_override.disable_fog=distant_overview
 		overview.material_override.albedo_color=Color.WHITE.lerp(Color("#c7d4df"),snow*0.4) if distant_overview else Color.WHITE
 	var flags:=int(hide_buildings)+layer*2
 	if last_flags!=flags:
@@ -528,6 +574,7 @@ func update_view():
 		_traffic(Rect2i(center-Vector2i.ONE*actor_radius,Vector2i.ONE*(actor_radius*2+1)),region)
 		_update_street_lights(region)
 		last_actor=t
+	winter.update_scene(self,delta)
 	var fingerprint:=hash([show_districts,districts,mayor_zone_start,mayor_zone_end,survey_group,region if survey_group else 0])
 	if fingerprint!=overlay_hash:
 		overlay_hash=fingerprint
@@ -690,12 +737,6 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 			if id==5 and (d[i+5]&64)!=0:
 				var phase:=visual_time/1000.0+p.x*0.7
 				_fx(fx,301,int(visual_time/125.0)%8,pos+Vector3(sin(phase*0.38)*0.31,0.02,0.22)*span,1.0,0.0 if cos(phase*0.38)>0 else PI)
-				fx+=1
-			if festive and id==75 and d[i+6]==4:
-				_fx(fx,403,0,pos,1.0)
-				fx+=1
-			if festive and id in [101,102,106,64,65,66] and darkness>0.15:
-				_fx(fx,404,0,pos,span)
 				fx+=1
 			if id==76 and (d[i+5]&64)!=0:
 				# Visible aircraft make a closed approach/departure orbit around

@@ -221,7 +221,7 @@ func act(id:String):
 				game.music.volume_db=game._gain(game.music_volume)
 			"FXVolumeMinus","FXVolumePlus":
 				game.effects_volume=clampi(game.effects_volume+step*5,0,100)
-				game.rain.volume_db=-23.0+game._gain(game.effects_volume)
+				game.rain.volume_db=-23.0+game._effect_gain(game.effects_volume)
 			"WorldLenPrev","WorldLenNext":
 				size_index=posmod(size_index+step,game.SIZES.size())
 				game.config.set_value("world","size_index",size_index)

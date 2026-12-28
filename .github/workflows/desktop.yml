@@ -69,7 +69,7 @@ jobs:
           ln -s "$HOME/.local/share/godot/export_templates" "$XDG_DATA_HOME/godot/export_templates"
           "$GODOT_EXE" --headless --path game --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/import.log"; then exit 1; fi
-          for test in click_check parity_test civic_test integration hud_test scenarios_test alpha6_test alpha7_test alpha8_test; do
+          for test in click_check parity_test civic_test integration hud_test scenarios_test alpha6_test alpha7_test alpha8_test alpha9_test; do
             timeout 180 "$GODOT_EXE" --headless --path game -s "$test.gd" 2>&1 | tee "$RUNNER_TEMP/$test.log"
             grep -q '^PASS' "$RUNNER_TEMP/$test.log"
             if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/$test.log"; then exit 1; fi
@@ -90,7 +90,7 @@ jobs:
           curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool.AppImage"
           curl --fail --location --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$RUNNER_TEMP/runtime-x86_64"
           chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
-          image="linux-release/CityEvolution-39-Godot3D-Alpha8-Linux-x86_64.AppImage"
+          image="linux-release/CityEvolution-39-Godot3D-Alpha9-Linux-x86_64.AppImage"
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool.AppImage" --no-appstream --runtime-file "$RUNNER_TEMP/runtime-x86_64" "$RUNNER_TEMP/CityEvolution3D.AppDir" "$image"
           chmod +x "$image"
           test -s "$image"
@@ -106,7 +106,7 @@ jobs:
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-39-Godot3D-Alpha8-Linux-AppImage
+          name: CityEvolution-39-Godot3D-Alpha9-Linux-AppImage
           path: linux-release/
           if-no-files-found: error
 
@@ -162,7 +162,7 @@ jobs:
           & $env:GODOT_EXE --headless --path game --import
           if ($LASTEXITCODE -ne 0) { throw 'Godot import failed' }
           $env:CE_TEST_EMPTY_PROFILE = "1"
-          foreach ($script in @('click_check.gd','parity_test.gd','civic_test.gd','integration.gd','hud_test.gd','scenarios_test.gd','alpha6_test.gd','alpha7_test.gd','alpha8_test.gd')) {
+          foreach ($script in @('click_check.gd','parity_test.gd','civic_test.gd','integration.gd','hud_test.gd','scenarios_test.gd','alpha6_test.gd','alpha7_test.gd','alpha8_test.gd','alpha9_test.gd')) {
             & $env:GODOT_EXE --headless --path game -s $script 2>&1 | Tee-Object -FilePath "$script.log"
             if ($LASTEXITCODE -ne 0 -or !(Select-String "$script.log" -Pattern '^PASS') -or (Select-String "$script.log" -Pattern 'SCRIPT ERROR|^ERROR:')) { throw "$script failed" }
           }
@@ -184,7 +184,7 @@ jobs:
           if ($proc.ExitCode -ne 0 -or !(Select-String $log -Pattern 'Title ready') -or (Select-String $log -Pattern 'SCRIPT ERROR|^ERROR:')) { throw 'Exported EXE startup failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-39-Godot3D-Alpha8-Windows
+          name: CityEvolution-39-Godot3D-Alpha9-Windows
           path: windows-release/
       - name: Upload Windows diagnostics
         if: always()

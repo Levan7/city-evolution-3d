@@ -6,21 +6,45 @@ var visual_time := 0
 var lightning := false
 
 
+var snow_opacity:=0.0
+var rain_opacity:=0.0
+var rain_strength:=0.0
+var initialized:=false
+
+func reset_weather():
+	snow_opacity=1.0 if weather==4 else 0.0
+	rain_opacity=1.0 if weather in [2,3] else 0.0
+	rain_strength=1.0 if weather==3 else 0.48
+	initialized=true
+
+func advance_weather(delta:float):
+	if not initialized:reset_weather()
+	var blend:=1.0-exp(-delta*1.3)
+	snow_opacity=lerpf(snow_opacity,1.0 if weather==4 else 0.0,blend)
+	rain_opacity=lerpf(rain_opacity,1.0 if weather in [2,3] else 0.0,blend)
+	rain_strength=lerpf(rain_strength,1.0 if weather==3 else 0.48,blend)
+	if maxf(snow_opacity,rain_opacity)>0.005 or lightning:queue_redraw()
+
 func _draw() -> void:
-	if weather < 2:
-		_draw_fireworks()
-		return
-	var snow := weather == 4
-	for i in clampi(int(size.x*size.y/(2000.0 if snow else (3000.0 if weather==3 else 5200.0))),160,1500):
-		var t := float(visual_time)
-		var y := fposmod(i * 51.43 + t * (0.065+0.028*(i%5) if snow else 0.85), size.y)
-		var x := fposmod(i * 91.02 - t * (0.05 if snow else 0.22) + sin(i+t*0.0017)*22.0+sin(i)*59.0, size.x)
-		if snow:
-			draw_circle(Vector2(x, y), 1.2 + float(i % 4) * 0.45, Color(0.94, 0.98, 1.0, 0.79))
-		else:
-			draw_line(Vector2(x, y), Vector2(x - 5.0, y + 15.0), Color(0.72, 0.83, 0.95, 0.57), 1.25)
+	var t:=float(visual_time)
+	if snow_opacity>0.005:
+		# Three soft depth bands: nearby flakes larger/faster, distant fine flakes.
+		for i in clampi(int(size.x*size.y/2200.0),160,1250):
+			var depth:=float(i%3)/2.0
+			var y:=fposmod(i*51.43+t*(0.052+0.065*depth),size.y)
+			var x:=fposmod(i*91.02-t*(0.026+0.04*depth)+sin(i+t*0.0017)*22.0+sin(i)*59.0,size.x)
+			var r:=0.75+1.32*depth
+			var alpha:=snow_opacity*(0.30+depth*0.48)
+			draw_circle(Vector2(x,y),r+0.9,Color(0.91,0.96,1.0,alpha*0.18))
+			draw_circle(Vector2(x,y),r,Color(0.96,0.99,1.0,alpha))
+	if rain_opacity>0.005:
+		var density:=lerpf(5200.0,3000.0,rain_strength)
+		for i in clampi(int(size.x*size.y/density),160,1250):
+			var y:=fposmod(i*51.43+t*0.85,size.y)
+			var x:=fposmod(i*91.02-t*0.22+sin(i+t*0.0017)*22.0,size.x)
+			draw_line(Vector2(x,y),Vector2(x-5.0,y+15.0),Color(0.72,0.83,0.95,0.57*rain_opacity),1.25)
 	if lightning:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.88, 0.91, 1.0, 0.18))
+		draw_rect(Rect2(Vector2.ZERO,size),Color(0.88,0.91,1.0,0.18))
 	_draw_fireworks()
 
 # Preview 38.3 uses a runtime-only clock, armed at December 31 23:59.
@@ -31,6 +55,7 @@ var firework_ms:=-1.0
 var last_poll:=0.0
 
 func holiday_tick(delta:float):
+	advance_weather(delta)
 	if firework_ms>=0:
 		firework_ms+=delta*1000
 		if firework_ms>=24000:firework_ms=-1
