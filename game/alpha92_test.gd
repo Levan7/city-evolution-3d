@@ -27,12 +27,14 @@ func run():
 	assert(ProjectSettings.get_setting("rendering/renderer/rendering_method")=="gl_compatibility")
 	g._desktop("options")
 	var options=g.modal.get_child(0)
-	assert(not options.fields.has("GraphicsRenderer"))
-	assert(options.fields.GraphicsStatus.text=="Graphics: OpenGL (Compatibility)")
+	assert(options.fields.has("GraphicsRenderer"))
+	assert(g.renderer_preference==g.RenderSettings.OPENGL)
+	assert(options.fields.GraphicsStatus.text.begins_with("Current: OpenGL"))
 	assert(options.fields.ShowFPS.button_pressed)
 	g._save_preferences()
 	assert(saved.load("user://preferences.cfg")==OK and not saved.has_section_key("video","renderer"))
-	print("PASS legacy Vulkan preference removed, FPS and unrelated settings preserved")
+	assert(saved.get_value("video",g.RenderSettings.PREF_KEY)==g.RenderSettings.OPENGL)
+	print("PASS legacy Forward+ preference retired, FPS and unrelated settings preserved")
 
 	var shader:String=g.map.models.mat.shader.code
 	assert(not shader.contains(": source_color"))

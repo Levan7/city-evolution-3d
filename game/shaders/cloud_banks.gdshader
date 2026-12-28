@@ -10,6 +10,8 @@ uniform float storm : hint_range(0.0, 1.0) = 0.0;
 uniform float night : hint_range(0.0, 1.0) = 0.0;
 uniform float view_opacity : hint_range(0.0, 1.0) = 1.0;
 uniform vec2 drift = vec2(0.0);
+uniform float camera_near = 0.035;
+uniform float near_fade_width = 6.0;
 varying vec3 cloud_world;
 
 void vertex(){
@@ -32,9 +34,17 @@ void fragment(){
 	vec3 top=mix(vec3(0.95,0.96,0.96),vec3(0.64,0.71,0.80),storm);
 	vec3 tint=mix(base,top,shading);
 	tint=mix(tint,vec3(0.15,0.20,0.31)*mix(0.70,1.25,shading),night);
-	ALBEDO=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));
+	ALBEDO=OUTPUT_IS_SRGB ? tint : mix(tint/12.92,pow((tint+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),tint));
 	// Soft fade at the finite cloud layer edge; the mesh follows the camera
 	// while the cloud coordinates remain fixed in world space.
 	float edge=1.0-smoothstep(180.0,250.0,length(cloud_world.xz-CAMERA_POSITION_WORLD.xz));
-	ALPHA=density*view_opacity*edge;
+	// A horizontal plane can intersect the camera's near clip plane at
+	// certain isometric zooms. Fade using view-space depth instead of
+	// drawing an abrupt horizontal cut. Also soften fragments at grazing
+	// distances as the camera crosses the layer during free flight.
+	// Derivative-based minimum feather keeps the transition soft even
+	// at steep viewing angles and unusual window resolutions.
+	float feather=max(near_fade_width,36.0*fwidth(VERTEX.z));
+	float near_fade=smoothstep(0.0,feather,max(0.0,-VERTEX.z-camera_near));
+	ALPHA=density*view_opacity*edge*near_fade;
 }

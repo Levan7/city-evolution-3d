@@ -7,6 +7,7 @@ const UI = preload("res://scripts/city_theme.gd")
 const TradeChart = preload("res://scripts/trade_chart.gd")
 const WeatherView = preload("res://scripts/weather.gd")
 const Help = preload("res://scripts/help.gd")
+const RenderSettings = preload("res://scripts/renderer_settings.gd")
 const LEGACY_RENDERER_RESUME := "user://Renderer Resume.scn.gz"
 const QUICK_SAVE := "user://Quick Save.scn.gz"
 const AUTO_SAVE := "user://Autosave.scn.gz"
@@ -69,6 +70,9 @@ var overview_generation:=-1
 var detail_index:=0
 
 var config := ConfigFile.new()
+var renderer_preference:=RenderSettings.OPENGL
+var renderer_switching:=false
+var renderer_handoff:=RenderSettings.handoff(OS.get_cmdline_user_args())
 var sound := AudioStreamPlayer.new()
 var rain := AudioStreamPlayer.new()
 var music := AudioStreamPlayer.new()
@@ -143,11 +147,14 @@ func _ready() -> void:
 		if config.get_value("video","fullscreen",false):
 			get_window().mode=Window.MODE_FULLSCREEN
 	show_fps=bool(config.get_value("video","fps",false))
-	# Retire the old renderer preference without touching any city saves or
-	# other settings. Keep the legacy restart save in Continue's search list.
+	# Do not silently restore the retired Forward+ preference. Vulkan is
+	# opt-in again, using the new lightweight renderer and a separate key.
+	renderer_preference=RenderSettings.normalize(str(config.get_value("video",RenderSettings.PREF_KEY,RenderSettings.OPENGL)))
 	if config.has_section_key("video","renderer"):
 		config.erase_section_key("video","renderer")
 		config.save("user://preferences.cfg")
+	if renderer_handoff.safe:
+		renderer_preference=RenderSettings.OPENGL
 	shadow_quality=clampi(int(config.get_value("video","shadow_quality",2)),0,2)
 	sound_on = config.get_value("audio", "effects", true)
 	playlist = CLASSIC if config.get_value("audio","classic",false) else AMBIENT
@@ -189,6 +196,7 @@ func _begin_background_loading() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	print("[startup] Title ready in %d ms" % (Time.get_ticks_msec() - startup_ms))
+	if not await _renderer_startup():return
 	# Construction thumbnails are loaded on demand.
 	if not audio_available:
 		return
@@ -258,7 +266,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.5",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.6",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -853,12 +861,110 @@ func _set_show_fps(enabled:bool):
 		var screen=modal.get_child(0)
 		if screen.has_method("settings") and screen.page=="options":screen.settings()
 
+func _confirm_renderer_switch():
+	var actual:=RenderSettings.current()
+	var target:=RenderSettings.alternate(actual)
+	var content:=_open_modal("Graphics renderer",560)
+	_wrapped(content,"Current: "+RenderSettings.active_label()+"\nSwitch to "+RenderSettings.label(target)+"? Godot must restart to change the renderer.",520)
+	if city_open:_wrapped(content,"Your city will be saved to a separate restart save and reopened paused. Existing save slots will not be overwritten.",520)
+	if target==RenderSettings.VULKAN:_wrapped(content,"Experimental lightweight Vulkan renderer. OpenGL remains the reference. If the new window cannot start, your current window stays open.",520)
+	content.add_child(UI.button("Apply and restart",_restart_renderer.bind(target)))
+	content.add_child(UI.button("Cancel",_open_options))
+
+func _renderer_startup()->bool:
+	if renderer_handoff.token!="":
+		var path:=RenderSettings.receipt(renderer_handoff.token)
+		# A timed-out/abandoned request must not open a second game.
+		if RenderSettings.read_receipt(path)!="pending":
+			get_tree().quit()
+			return false
+		var actual:=RenderSettings.current()
+		if not RenderSettings.matches(renderer_handoff.target):
+			RenderSettings.write_receipt(path,"failed")
+			get_tree().quit()
+			return false
+		renderer_preference=actual
+		if renderer_handoff.resume:
+			# Do not close the parent until the child has also reopened the city.
+			await _restore_renderer_city()
+			if not city_open:
+				RenderSettings.write_receipt(path,"failed")
+				get_tree().quit()
+				return false
+			await get_tree().process_frame
+			await get_tree().process_frame
+		if RenderSettings.read_receipt(path)!="pending" or not RenderSettings.write_receipt(path,"ready"):
+			get_tree().quit()
+			return false
+		return true
+	if renderer_handoff.safe:
+		_save_preferences()
+		return true
+	if renderer_handoff.boot!="":
+		# The external launcher already chose the API before Godot started.
+		# If Godot itself fell back, accept the running window and persist GL.
+		var path:=RenderSettings.receipt(renderer_handoff.boot)
+		if RenderSettings.read_receipt(path)=="pending":
+			RenderSettings.write_receipt(path,"ready")
+		if not RenderSettings.matches(renderer_handoff.target):
+			renderer_preference=RenderSettings.current()
+			_save_preferences()
+			_show_error("Vulkan unavailable","Godot started using "+RenderSettings.active_label()+". The renderer setting has been restored to OpenGL.")
+	# Never boot OpenGL merely to relaunch Vulkan. The packaged launchers
+	# select the saved API. Direct editor/engine invocations retain their CLI API.
+	return true
+
+func _restore_renderer_city():
+	if not FileAccess.file_exists(RenderSettings.RESUME):return
+	await _load_city(RenderSettings.RESUME)
+	if city_open:_set_speed(0)
+
+func _restart_renderer(target:String):
+	if renderer_switching or not audio_available:return
+	renderer_switching=true
+	if city_open and not _save_city(RenderSettings.RESUME):
+		renderer_switching=false
+		return
+	var actual:=RenderSettings.current()
+	renderer_preference=target
+	if not _save_preferences():
+		renderer_preference=actual
+		renderer_switching=false
+		_show_error("Could not save renderer setting","The preferences file could not be written. No restart was attempted.")
+		return
+	var content:=_open_modal("Restarting graphics…",520,false)
+	_wrapped(content,"Starting "+RenderSettings.label(target)+". The current window will remain open until the new renderer is ready.",480)
+	var token:="%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()]
+	var path:=RenderSettings.receipt(token)
+	var pid:=-1
+	if RenderSettings.write_receipt(path,"pending"):
+		var exe:=RenderSettings.launch_path(OS.get_executable_path(),OS.get_environment("APPIMAGE"))
+		var args:=RenderSettings.launch_args(target,token,city_open,OS.has_feature("editor") and not OS.has_feature("template"),ProjectSettings.globalize_path("res://"),DisplayServer.get_name())
+		pid=OS.create_process(exe,args)
+	if pid>0:
+		var deadline:=Time.get_ticks_msec()+60000
+		while Time.get_ticks_msec()<deadline and is_inside_tree():
+			var result:=RenderSettings.read_receipt(path)
+			if result=="ready":
+				DirAccess.remove_absolute(path)
+				get_tree().quit()
+				return
+			if result=="failed" or not OS.is_process_running(pid):break
+			await get_tree().create_timer(0.15).timeout
+		# Invalidate late handoffs rather than killing unrelated processes.
+	DirAccess.remove_absolute(path)
+	renderer_preference=actual
+	_save_preferences()
+	renderer_switching=false
+	_show_error("Renderer could not start","The requested renderer did not start successfully. Your city and current renderer are unchanged. You can try again in Settings.")
+
 func _save_preferences() -> bool:
 	if DisplayServer.get_name()!="headless":
 		config.set_value("video","fullscreen",get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN])
 		if get_window().mode==Window.MODE_WINDOWED:
 			config.set_value("video","window_size",get_window().size)
 	config.set_value("video","fps",show_fps)
+	config.set_value("video",RenderSettings.PREF_KEY,renderer_preference)
 	config.set_value("video","shadow_quality",shadow_quality)
 	config.set_value("audio","classic",playlist==CLASSIC)
 	config.set_value("audio","track",track)
@@ -1039,7 +1145,7 @@ func _process(delta: float) -> void:
 	if fps_sample_elapsed>=0.25:
 		fps_sample_elapsed=0
 		if show_fps or active:_sample_fps()
-	if loading_city or not active:
+	if renderer_switching or loading_city or not active:
 		return
 	weather_layer.holiday_tick(delta)
 	_update_rain_fade()
@@ -1197,7 +1303,7 @@ func _zoom_input(event: InputEvent) -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if loading_city or dialog_open:
+	if renderer_switching or loading_city or dialog_open:
 		return
 	if not active:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and is_instance_valid(modal):
@@ -1320,6 +1426,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if renderer_switching:
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F10 and is_instance_valid(fps_panel):
 		_set_show_fps(not show_fps)
 		get_viewport().set_input_as_handled()

@@ -58,6 +58,10 @@ func reset():
 	last_strike=-1
 	bolt_mesh.hide()
 
+static func clip_fade_width(camera:Camera3D)->float:
+	# Keep the soft edge several screen pixels wide even when zoomed out.
+	return maxf(6.0,camera.size*0.24) if camera.projection==Camera3D.PROJECTION_ORTHOGONAL else 6.0
+
 func advance(delta:float,camera:Camera3D,cover:float,storm:float,night:float,wind:float,fly:bool):
 	# Texture coordinates are stable between camera modes. No weather system
 	# state or random number generator belonging to the simulation is touched.
@@ -72,6 +76,8 @@ func advance(delta:float,camera:Camera3D,cover:float,storm:float,night:float,win
 	# legible while zoning or placing roads. Fade smoothly near the layer.
 	var above:=smoothstep(CLOUD_HEIGHT-2.0,CLOUD_HEIGHT+4.0,camera.position.y)
 	cloud_material.set_shader_parameter("view_opacity",lerpf(0.90,0.54 if fly else 0.17,above))
+	cloud_material.set_shader_parameter("camera_near",camera.near)
+	cloud_material.set_shader_parameter("near_fade_width",clip_fade_width(camera))
 	bolt_age=minf(BOLT_LIFE,bolt_age+maxf(delta,0.0))
 	bolt_mesh.visible=bolt_age<BOLT_LIFE and not paths.is_empty()
 	if bolt_mesh.visible:

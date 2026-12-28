@@ -3,6 +3,7 @@ extends Node3D
 
 const INVALID_TILE := Vector2i(-1,-1)
 const CHUNK := 16
+const RendererStyle=preload("res://scripts/renderer_style.gd")
 var engine:Object
 var art:RefCounted
 var map_size:=0
@@ -24,6 +25,7 @@ var atmosphere_clouds:=0.0
 var atmosphere_storm:=0.0
 var storm_fx:=preload("res://scripts/storm_fx.gd").new()
 var atmosphere_initialized:=false
+var renderer_device:=RendererStyle.is_rendering_device()
 var previous_view_ms:=-1
 var flight_projection:=Camera3D.PROJECTION_ORTHOGONAL
 var flight_distance:=19.0
@@ -530,7 +532,7 @@ func advance_atmosphere(delta:float,immediate:=false):
 	atmosphere_fog=lerpf(atmosphere_fog,fog_target,blend)
 	var night:=atmosphere_darkness
 	var dusk_amount:=sin(PI*night)
-	# One authored lighting profile for the supported OpenGL renderer.
+	# Keep the authored Alpha 9.5 OpenGL lighting profile as the reference.
 	# Lower winter exposure, not a grey overlay: preserve roof, leaf and snow
 	# texture contrast while leaving clear summer lighting close to Alpha 9.3.
 	storm_fx.advance(delta,camera,atmosphere_clouds,atmosphere_storm,night,atmosphere_wind,fly)
@@ -538,6 +540,7 @@ func advance_atmosphere(delta:float,immediate:=false):
 	var day_color:=Color("#fff8ed").lerp(Color("#e8eef1"),atmosphere_weather*0.45)
 	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
 	env.ambient_light_energy=lerpf(0.48-0.03*atmosphere_snow-0.08*atmosphere_storm,0.20,night)
+	sun.light_energy=RendererStyle.directional_energy(sun.light_energy,env.ambient_light_energy,night,sun.shadow_enabled,renderer_device)
 	env.ambient_light_color=Color("#edf3f4").lerp(Color("#e3ecf0"),atmosphere_weather*0.35).lerp(Color("#96afd8"),night)
 	env.background_color=Color("#9dbbd0").lerp(Color("#b8cbd1"),atmosphere_weather*0.62).lerp(Color("#202d48"),night)
 	sun.rotation_degrees=Vector3(-52+24*dusk_amount,-34,0)

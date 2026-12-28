@@ -12,8 +12,9 @@ func run():
 	g._set_show_fps(false)
 	g._desktop("options")
 	var options=g.modal.get_child(0)
-	assert(not options.fields.has("GraphicsRenderer"))
-	assert(options.fields.GraphicsStatus.text=="Graphics: OpenGL (Compatibility)")
+	assert(options.fields.has("GraphicsRenderer"))
+	assert(options.fields.GraphicsRenderer.text=="Switch to Vulkan (experimental)")
+	assert(options.fields.GraphicsStatus.text.begins_with("Current: OpenGL"))
 	assert(options.fields.ShowFPS.text.ends_with("OFF"))
 	options.fields.ShowFPS.button_pressed=true
 	options.fields.ShowFPS.pressed.emit()
@@ -33,9 +34,9 @@ func run():
 	g._input(e)
 	assert(not g.show_fps and not g.fps_panel.visible and not options.fields.ShowFPS.button_pressed)
 	assert(g.top_right_controls.offset_top==4.0)
-	print("PASS FPS switch, F10 and saved preference without retired renderer controls")
+	print("PASS FPS switch, F10 and saved preference with restored renderer controls")
 
-	# Keep the legacy restart save readable after removing the switcher.
+	# Keep the restart save readable and separate from normal slots.
 
 	await g._open_scenario("good_times")
 	g._set_speed(0)
