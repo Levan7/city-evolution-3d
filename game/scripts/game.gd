@@ -1795,13 +1795,41 @@ func _show_alerts(delta:float):
 	alert_seconds-=delta
 	if alert_seconds<=0:_dismiss_alert()
 
+# Locate reported incidents using their actual recorded coordinates. Water
+# events may have many affected homes, so use current native advisor data.
+func _alert_locations(line:String)->Array[Vector2i]:
+	var found:Array[Vector2i]=[]
+	var coords:=RegEx.new()
+	coords.compile(r"\((\d+),\s*(\d+)\)")
+	for hit in coords.search_all(line):
+		var tile:=Vector2i(hit.get_string(1).to_int(),hit.get_string(2).to_int())
+		if _valid_tile(tile) and not found.has(tile):found.append(tile)
+	var lower:=line.to_lower()
+	if lower.contains("water") or lower.contains("heat wave"):
+		for issue:Dictionary in engine.advice():
+			if not str(issue.title).to_lower().contains("water shortage"):continue
+			for tile:Vector2i in issue.locations:
+				if _valid_tile(tile) and not found.has(tile):found.append(tile)
+	return found
+
 func _alert_log():
 	var body:=_open_modal("City alerts",540)
 	var links:=UI.row(body)
 	links.add_child(UI.button("Law / Bank",_open_budget.bind(3)))
 	links.add_child(UI.button("City Times",_city_times))
 	if recent_alerts.is_empty():_wrapped(body,"No alerts in this session.",520)
-	for line in recent_alerts:_wrapped(body,line,520,UI.TEXT)
+	var lines:=recent_alerts.duplicate()
+	if not alerts.is_empty():
+		lines.erase(alerts[0])
+		lines.push_front(alerts[0])
+	for line:String in lines:
+		_wrapped(body,line,520,UI.TEXT)
+		var places:=_alert_locations(line)
+		for tile:Vector2i in places.slice(0,8):
+			var site:Dictionary=engine.inspect_tile(tile)
+			body.add_child(UI.button("Go to %s (%d, %d)"%[site.get("name","location"),tile.x,tile.y],_focus_advice.bind(tile)))
+		if places.is_empty() and ("water" in line.to_lower() or "heat wave" in line.to_lower()):
+			_wrapped(body,"No water shortage locations currently reported.",520,UI.MUTED)
 
 func _notice(text: String) -> void:
 	if is_instance_valid(news):
@@ -1920,6 +1948,8 @@ func _refresh_inspector() -> void:
 	if data.has("residents"):
 		inspector.add_child(UI.label("Property value  $"+_comma(data.get("property",0))+"/tile",14))
 	if data.id == 17:
+		if data.port_labor<data.port_labor_needed:
+			_wrapped(inspector,"Trade blocked: needs labor (%d / %d)"%[data.port_labor,data.port_labor_needed],235,Color("#ebce8d"))
 		var actions := UI.row(inspector)
 		actions.add_child(UI.button("Trade", _open_port_trade.bind(Vector2i(data.anchor))))
 		actions.add_child(UI.button("History", _open_port_history.bind(Vector2i(data.anchor), data.stock)))
@@ -1941,16 +1971,22 @@ func _open_port_trade(tile: Vector2i) -> void:
 	var data: Dictionary = engine.inspect_tile(tile)
 	if data.get("id") != 17:
 		return
-	var content := _open_modal("Port trade", 480)
+	tile=data.anchor
+	var content := _open_modal("Port trade (%d, %d)"%[tile.x,tile.y], 540)
+	var status:="Workforce: %d / %d · %d active days last month"%[data.port_labor,data.port_labor_needed,data.port_active_days]
+	_wrapped(content,status,520,Color("#ffbb8b") if data.port_labor<data.port_labor_needed else UI.TEXT)
+	if data.port_labor<data.port_labor_needed:
+		_wrapped(content,"Trade is blocked by insufficient labor. Connect a staffed market and nearby homes to the port.",520)
+	_wrapped(content,"Last month: exported $%.2f · imported $%s\nThis month: exported $%.2f · imported $%s"%[data.port_exports,_comma(data.port_imports),data.port_exports_mtd,_comma(data.port_imports_mtd)],520)
 	var scroller := ScrollContainer.new()
 	scroller.custom_minimum_size = Vector2(480, 330)
 	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	content.add_child(scroller)
 	var rows:=GridContainer.new()
-	rows.columns=3
+	rows.columns=4
 	rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroller.add_child(rows)
-	for caption in ["Product","Import","Export"]:
+	for caption in ["Product","Stock","Import","Export"]:
 		var heading:=UI.label(caption,17)
 		heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -1960,6 +1996,7 @@ func _open_port_trade(tile: Vector2i) -> void:
 		var label:=UI.label(stock.name)
 		label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		rows.add_child(label)
+		rows.add_child(UI.label("%d / %d"%[stock.amount,stock.capacity],13))
 		var buy:=_trade_check(rows,stock.trade==1,stock.can_import)
 		var sell:=_trade_check(rows,stock.trade==2,stock.can_export)
 		buy.toggled.connect(_port_change.bind(tile,stock.id,1,sell))
@@ -2301,9 +2338,10 @@ func _icon_input(event:InputEvent,id:int):
 func _market_at(tile:Vector2i)->bool:
 	if not _valid_tile(tile):return false
 	var hit:Dictionary=engine.inspect_tile(tile)
-	if hit.get("id",-1)!=6:return false
+	if hit.get("id",-1) not in [6,17]:return false
 	_select(hit.anchor)
-	_open_market_trade(hit.anchor)
+	if hit.id==17:_open_port_trade(hit.anchor)
+	else:_open_market_trade(hit.anchor)
 	return true
 
 func _open_market_trade(tile: Vector2i):

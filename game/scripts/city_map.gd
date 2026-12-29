@@ -67,6 +67,9 @@ var chunks:={}
 var actors:=[]
 var animated_buildings:Dictionary={}
 var effects:Array[MeshInstance3D]=[]
+var power_badges:Array[Sprite3D]=[]
+var power_badge_texture:ImageTexture
+
 var marker:=MeshInstance3D.new()
 var coverage_marker:=MultiMeshInstance3D.new()
 var coverage_key:=0
@@ -380,10 +383,8 @@ func refresh_chunk(key:Vector2i):
 			continue
 		pos+=Vector3(1,0,1)*(span-1)*0.5
 		if id not in [24,49,78]:
-			batch(groups,id,mask if id in [16,17,23,25,75,79] else (style%3 if id in [14,5] else 0),pos,span,bool(flags&1))
+			batch(groups,id,mask+5*style if id==75 else (mask if id in [16,17,23,25,79] else (style%3 if id in [14,5] else 0)),pos,span,bool(flags&1))
 		if flags&16: batch(groups,34,0,pos+Vector3.UP*span*0.32,span*0.8)
-		if flags&32:
-			for j in 7: batch(groups,301,0,pos+Vector3((j-3)*0.14,0.04,span*0.49),1.0)
 		if span>1:
 			var bounds:=models.get_mesh(id,mask if id in [23,25] else 0).get_aabb()
 			boxes.append([AABB(pos+Vector3(-0.38,0,-0.38)*span,Vector3(0.76,bounds.size.y,0.76)*span),Vector2i(x,z)])
@@ -410,10 +411,11 @@ const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwa
 func _traffic(region:Rect2i,wide_region:Rect2i):
 	var records:PackedInt32Array=engine.render_tiles(region,hide_buildings,layer)
 	if wide_region != region:
-		var boats:PackedInt32Array=engine.boat_tiles(wide_region)
-		for i in range(0,boats.size(),8):
-			if not region.has_point(Vector2i(boats[i],boats[i+1])):
-				records.append_array(boats.slice(i,i+8))
+		var wide_actors:PackedInt32Array=engine.boat_tiles(wide_region)
+		wide_actors.append_array(engine.rail_tiles(wide_region))
+		for i in range(0,wide_actors.size(),8):
+			if not region.has_point(Vector2i(wide_actors[i],wide_actors[i+1])):
+				records.append_array(wide_actors.slice(i,i+8))
 	var count:=0
 	var fx:=0
 	var occupied:Array[Vector3]=[]
@@ -492,6 +494,7 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 		count+=1
 	for i in range(count,actors.size()): actors[i].hide()
 	fx=_holiday_and_aircraft(fx,region)
+	_update_power_badges(wide_region)
 	for i in range(fx,effects.size()):effects[i].hide()
 	_animate_buildings()
 
@@ -547,7 +550,7 @@ func advance_atmosphere(delta:float,immediate:=false):
 	sun.light_energy=lerpf(lerpf(0.67,0.38,atmosphere_weather)*(1.0-0.09*atmosphere_snow),0.047,night)+storm_fx.flash_strength()*0.10
 	var day_color:=Color("#fff8ed").lerp(Color("#e8eef1"),atmosphere_weather*0.45)
 	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
-	env.ambient_light_energy=lerpf(0.48-0.03*atmosphere_snow-0.08*atmosphere_storm,0.20,night)
+	env.ambient_light_energy=lerpf(0.48-0.03*atmosphere_snow-0.08*atmosphere_storm,0.225,night)
 	sun.light_energy=RendererStyle.directional_energy(sun.light_energy,env.ambient_light_energy,night,sun.shadow_enabled,renderer_device,lighting_trial)
 	if renderer_device and lighting_trial:
 		env.ambient_light_energy=RendererStyle.trial_ambient(env.ambient_light_energy,night)
@@ -588,6 +591,7 @@ func update_view():
 		clear_chunks()
 		for actor in actors: actor.hide()
 		for effect in effects: effect.hide()
+		for badge in power_badges:badge.hide()
 		last_update=-1000
 		last_actor=-1000
 		last_region=Rect2i()
@@ -734,6 +738,34 @@ func _fx(i:int,id:int,v:int,pos:Vector3,span:float,angle:=0.0):
 	obj.rotation.y=angle
 	obj.show()
 
+func _update_power_badges(region:Rect2i):
+	var count:=0
+	if not hide_buildings and layer==0:
+		if power_badge_texture==null:
+			var img:=Image.new()
+			img.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="3" y="3" width="58" height="58" rx="8" fill="#172527" stroke="#ffdd63" stroke-width="3"/><path d="M36 8 17 35h14l-4 21 21-31H33z" fill="#ffdf54"/></svg>')
+			power_badge_texture=ImageTexture.create_from_image(img)
+		for chunk in chunks.values():
+			var d:PackedInt32Array=chunk.data
+			for i in range(0,d.size(),7):
+				if not ((d[i+5]&8192) or ((d[i+5]&4096) and not (d[i+5]&1))):continue
+				if not region.has_point(Vector2i(d[i],d[i+1])):continue
+				if count==power_badges.size():
+					var badge:=Sprite3D.new()
+					badge.texture=power_badge_texture
+					badge.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+					badge.pixel_size=0.0058
+					badge.shaded=false
+					badge.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					add_child(badge)
+					power_badges.append(badge)
+				var span:=float(d[i+4])
+				var h:=models.get_mesh(d[i+3]).get_aabb().end.y*span
+				power_badges[count].position=Vector3(d[i]+(span-1)*0.5,h+0.20,d[i+1]+(span-1)*0.5)
+				power_badges[count].show()
+				count+=1
+	for i in range(count,power_badges.size()):power_badges[i].hide()
+
 func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 	if hide_buildings:return fx
 	for chunk in chunks.values():
@@ -744,6 +776,20 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 			if not region.has_point(p):continue
 			var span:=float(d[i+4])
 			var pos:=Vector3(p.x+(span-1)*0.5,0,p.y+(span-1)*0.5)
+			if id==26:
+				var playing:=people_visible and atmosphere_darkness<0.46 and (d[i+5]&64)!=0
+				_fx(fx,421,int(visual_time/90.0)%24 if playing else 24,pos+Vector3(-0.29,0.035,0.34)*span,span)
+				fx+=1
+				if playing:
+					for k in 2:
+						_fx(fx,301 if k==0 else 308,int(visual_time/100.0+k*4)%8,pos+Vector3(-0.18+0.08*sin(visual_time/800.0+k),0.035,0.38+k*0.07)*span,0.64)
+						fx+=1
+			if (d[i+5]&32)!=0 and people_visible:
+				for j in 9:
+					var phase:=visual_time/900.0+j*0.73
+					var offset:=Vector3((j%5-2)*0.19+sin(phase)*0.07,0.04,span*0.49+floori(j/5.0)*0.17+cos(phase)*0.035)
+					_fx(fx,422 if j%3!=0 else 308,int(visual_time/100.0+j)%8,pos+offset,1.0,PI/2.0+sin(phase)*0.25)
+					fx+=1
 			if id==14 and (d[i+5]&64)!=0:
 				_fx(fx,406,int(visual_time/130.0)%12,pos+Vector3(0.261,0.011,0.134)*span,span)
 				fx+=1

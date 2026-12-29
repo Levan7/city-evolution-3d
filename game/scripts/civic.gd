@@ -271,10 +271,10 @@ func transit():
 	button(["Normal city view","Show all transit","Underground track view","Elevated track view"][game.map.layer],40,370,720,36,func():game.map.layer=(game.map.layer+1)%4;game.map.mark_dirty();transit())
 	button("Refresh service report",35,418,340,36,transit)
 	button("Close report",425,418,340,36,game._close_modal)
-	var total:int=s.stop_upkeep+s.terminal_upkeep+s.station_upkeep+s.freight_upkeep
+	var total:int=s.stop_upkeep+s.terminal_upkeep+s.station_upkeep+s.freight_upkeep+s.road_upkeep+s.rail_upkeep
 	label("FIXED UPKEEP PER MONTH     $%s"%game._comma(total),26,469,744,28,18,GOLD)
 	label("Bus stops $%s    ·    Terminals $%s    ·    Rail / metro $%s    ·    Freight $%s"%[game._comma(s.stop_upkeep),game._comma(s.terminal_upkeep),game._comma(s.station_upkeep),game._comma(s.freight_upkeep)],26,500,744,48,16,Color.WHITE,true)
-	label("Facilities cost money even while idle. This estimate excludes roads, track and other transport costs.",26,552,744,50,16,FAINT,true)
+	label("Roads $%s · Rail $%s / month · Construction this year $%s. Idle facilities still cost money."%[game._comma(s.road_upkeep),game._comma(s.rail_upkeep),game._comma(s.capital_ytd)],26,552,744,50,16,FAINT,true)
 
 func property():
 	frame("Property and redevelopment",660,503,true)

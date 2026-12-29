@@ -283,7 +283,7 @@ func _build_lights(city):
 	mm.transform_format=MultiMesh.TRANSFORM_3D
 	mm.use_colors=true
 	var quad:=QuadMesh.new()
-	quad.size=Vector2.ONE*0.54
+	quad.size=Vector2.ONE*0.65
 	mm.mesh=quad
 	light_count=glow_points.size()
 	mm.instance_count=light_count
@@ -309,7 +309,7 @@ func _build_lights(city):
 
 func _update_lights(city):
 	var night:=smoothstep(0.08,0.80,city.atmosphere_darkness)
-	glow_mat.albedo_color=Color(1,1,1,night*0.78)
+	glow_mat.albedo_color=Color(1,1,1,night*0.87)
 	halos.visible=night>0.01 and light_count>0
 	city.models.mat.set_shader_parameter("lamp_strength",night if light_count else 0.0)
 
@@ -356,4 +356,8 @@ func update_scene(city,delta:float):
 		refresh_elapsed=0
 		rebuild(city)
 	_update_lights(city)
-	_animate_children(city)
+	if city.atmosphere_darkness<0.46 and city.people_visible:
+		_animate_children(city)
+	else:
+		for node in child_nodes:node.hide()
+		for node in snowballs:node.hide()

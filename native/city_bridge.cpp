@@ -284,6 +284,7 @@ public:
         ClassDB::bind<&CityEvolutionEngine::redevelop>("redevelop", &CityEvolutionEngine::redevelop);
         ClassDB::bind<&CityEvolutionEngine::cabinet>("cabinet", &CityEvolutionEngine::cabinet);
         ClassDB::bind<&CityEvolutionEngine::boat_tiles>("boat_tiles", &CityEvolutionEngine::boat_tiles);
+        ClassDB::bind<&CityEvolutionEngine::rail_tiles>("rail_tiles", &CityEvolutionEngine::rail_tiles);
         ClassDB::bind<&CityEvolutionEngine::scene_cells>("scene_cells", &CityEvolutionEngine::scene_cells);
         ClassDB::bind<&CityEvolutionEngine::register_art>("register_art", &CityEvolutionEngine::register_art);
         ClassDB::bind<&CityEvolutionEngine::new_world>("new_city", &CityEvolutionEngine::new_world);
@@ -479,7 +480,7 @@ public:
         const auto* group=tool_group(id);
         const auto* selected=existing ? at(tile) : nullptr;
         if(existing && selected) { group=selected->constructionGroup; tile={selected->point.x,selected->point.y}; }
-        if(!group) return out;
+        if(!group || group->group==GROUP_CITY_PARK || group->group==GROUP_PARKLAND) return out;
         const int mode=TransitSystem::stationMode(group->group);
         int reach=group->range, size=group->size;
         if(mode>=0) reach=mode==TransitSystem::BUS?TransitSystem::busReach(size):TransitSystem::walkingRadius(mode);
@@ -716,6 +717,9 @@ public:
         d["terminal_upkeep"] = upkeep(GROUP_BUS_TERMINAL);
         d["station_upkeep"] = upkeep(GROUP_RAIL_STATION)+upkeep(GROUP_METRO_STATION)+upkeep(GROUP_ELEVATED_STATION);
         d["freight_upkeep"] = upkeep(GROUP_WAREHOUSE)+upkeep(GROUP_LARGE_WAREHOUSE)+upkeep(GROUP_DELIVERY_HUB);
+        d["road_upkeep"] = int(world->stats.groupCount[GROUP_ROAD]+world->stats.groupCount[GROUP_ROAD_BRIDGE])*world->money_rates.transport_cost;
+        d["rail_upkeep"] = 3*int(world->stats.groupCount[GROUP_RAIL]+world->stats.groupCount[GROUP_RAIL_BRIDGE])*world->money_rates.transport_cost;
+        d["capital_ytd"] = world->stats.expenses.construction.acc;
         PackedInt32Array unstaffed, facilities;
         for (int i=0;i<4;++i) unstaffed.append(t.unstaffed[i]);
         facilities.append(world->stats.groupCount[GROUP_SCHOOL]+world->stats.groupCount[GROUP_UNIVERSITY]);
@@ -802,6 +806,15 @@ public:
                 if (k == STUFF_HIVOLT) item["name"] = "Grid power";
             }
             stock.append(item);
+        }
+        if (const auto* port = dynamic_cast<const Port*>(c)) {
+            d["port_active_days"] = port->busy;
+            d["port_labor"] = port->commodityCount[STUFF_LABOR];
+            d["port_labor_needed"] = PORT_LABOR;
+            d["port_imports"] = port->lastm_ic;
+            d["port_exports"] = port->lastm_et / 100.0;
+            d["port_imports_mtd"] = port->monthly_ic;
+            d["port_exports_mtd"] = port->monthly_et / 100.0;
         }
         if (const auto* industry = dynamic_cast<const RiverIndustry*>(c))
             d["status"] = gd(industry->status());
@@ -909,8 +922,10 @@ public:
                     if(c->point==p && home->local_population>0) flags|=4096; // seasonal children; visual-only
                 } else flags=c->commodityCount[STUFF_LOVOLT]>0;
                 if(c->point==p) {
+                    if(!dynamic_cast<const Residence*>(c) && c->missingElectricity()) flags|=8192; // same warning rule as the 2D edition
                     if(const auto* f=dynamic_cast<const Commune*>(c); f && (f->last_month_output>0 || f->monthly_stuff_made>0)) flags|=64;
                     if(const auto* f=dynamic_cast<const Organic_farm*>(c); f && (f->food_this_month>0 || f->food_last_month>0)) flags|=64;
+                    if(const auto* f=dynamic_cast<const School*>(c); f && f->busy>=20) flags|=64;
                     if(const auto* f=dynamic_cast<const Mill*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
                     if(const auto* f=dynamic_cast<const Windmill*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
                     if(const auto* f=dynamic_cast<const Windpower*>(c); f && (f->working_days>0 || f->busy>0)) flags|=64;
@@ -979,6 +994,47 @@ public:
                 if (kind==GROUP_TREE || kind==GROUP_TREE2 || kind==GROUP_TREE3) kind=GROUP_WATER;
             }
             out.insert(out.end(),{x,y,int(t->group),kind,span,flags,mask});
+        }
+        return out;
+    }
+
+    // Rail consists use their actual staffed transit routes. Keep their
+    // presentation independent of the shorter pedestrian simulation radius.
+    PackedInt32Array rail_tiles(Rect2i region) {
+        PackedInt32Array out;
+        if(!world) return out;
+        const int n=world->map.len();
+        const auto bounds=region.intersection({0,0,n,n});
+        const auto& evolution=world->evolution;
+        auto actor=[&](const std::string& asset,MapPoint a,MapPoint b,float fraction,int height,int flags) {
+            const auto it=extra_art.find(asset);
+            if(it==extra_art.end() || !bounds.has_point({a.x,a.y})) return;
+            const int dx=b.x-a.x,dy=b.y-a.y;
+            const int direction=dx>0?0:dy>0?1:dx<0?2:3;
+            for(int v : {a.x,a.y,it->second,direction,
+                static_cast<int>(std::lround(fraction*(dx-dy)*64)),
+                static_cast<int>(std::lround(fraction*(dx+dy)*32))-height,flags,6}) out.append(v);
+        };
+        for(const auto& route:world->transit.routes) {
+            if(route.mode!=TransitSystem::RAIL || route.path.size()<2) continue;
+            const int length=static_cast<int>(route.path.size())-1;
+            {
+                const auto start=route.path.front(), end=route.path.back();
+                const unsigned seed=RailVisual::hash(unsigned(start.x+start.y*n)^unsigned(end.x+end.y*n)*2654435761u);
+                const auto era=RailVisual::era(world->tech_level,MAX_TECH_LEVEL,seed);
+                const int coaches=RailVisual::coaches(era,length);
+                const float elapsed=evolution.visualTime/(RailVisual::steam(era)?900.f:620.f)+seed%29;
+                const char* locomotive=era==RailVisual::Era::Steam?"Actor/steam":
+                    era==RailVisual::Era::LateSteam?"Actor/late-steam":
+                    era==RailVisual::Era::Diesel?"Actor/diesel":"Actor/train";
+                for(int car=0;car<=coaches;++car) {
+                    const auto pos=RailVisual::position(length,coaches,car,elapsed);
+                    // Push-pull consist: coaches stay coupled and keep their
+                    // orientation on the path even on the return journey.
+                    actor(car?(RailVisual::steam(era)?"Actor/rail-coach":"Actor/modern-coach"):locomotive,
+                          route.path[pos.segment],route.path[pos.segment+1],pos.fraction,0,512);
+                }
+            }
         }
         return out;
     }
@@ -1105,24 +1161,7 @@ public:
             ++route_index;
             if (route.path.size() < 2 || (route.mode == TransitSystem::METRO && layer != 2)) continue;
             const int length = static_cast<int>(route.path.size()) - 1;
-            if(route.mode==TransitSystem::RAIL) {
-                const auto start=route.path.front(), end=route.path.back();
-                const unsigned seed=RailVisual::hash(unsigned(start.x+start.y*n)^unsigned(end.x+end.y*n)*2654435761u);
-                const auto era=RailVisual::era(world->tech_level,MAX_TECH_LEVEL,seed);
-                const int coaches=RailVisual::coaches(era,length);
-                const float elapsed=evolution.visualTime/(RailVisual::steam(era)?900.f:620.f)+seed%29;
-                const char* locomotive=era==RailVisual::Era::Steam?"Actor/steam":
-                    era==RailVisual::Era::LateSteam?"Actor/late-steam":
-                    era==RailVisual::Era::Diesel?"Actor/diesel":"Actor/train";
-                for(int car=0;car<=coaches;++car) {
-                    const auto pos=RailVisual::position(length,coaches,car,elapsed);
-                    // Push-pull consist: coaches stay coupled and keep their
-                    // orientation on the path even on the return journey.
-                    actor(car?(RailVisual::steam(era)?"Actor/rail-coach":"Actor/modern-coach"):locomotive,
-                          route.path[pos.segment],route.path[pos.segment+1],pos.fraction,0,512);
-                }
-                continue;
-            }
+            if(route.mode==TransitSystem::RAIL) continue;
             float progress = std::fmod(evolution.visualTime / (route.mode == TransitSystem::BUS ? 650.f : 420.f)
                                        + route_index * 4.f, 2.f * length);
             const bool reverse = progress > length;
@@ -1133,6 +1172,9 @@ public:
             actor(asset, route.path[step + reverse], route.path[step + !reverse],
                 reverse ? 1.f - (progress - step) : (progress - step), route.mode == TransitSystem::ELEVATED ? 42 : 0, route.mode == TransitSystem::BUS ? 0 : (512 | (route.mode == TransitSystem::ELEVATED ? 1024 : 0)));
         }
+        const auto rails=rail_tiles(region);
+        for(int i=0;i<rails.size();i+=8)
+            objects.push_back({rails[i],rails[i+1],rails[i+2],rails[i+3],rails[i+4],rails[i+5],rails[i+6],rails[i+7]});
         auto boats = boat_tiles(region);
         for (int i=0;i<boats.size();i+=8)
             objects.push_back({boats[i],boats[i+1],boats[i+2],boats[i+3],boats[i+4],boats[i+5],boats[i+6],boats[i+7]});

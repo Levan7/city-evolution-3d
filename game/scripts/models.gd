@@ -7,6 +7,10 @@ const OAK = 0x71422e
 const GLASS = 0x274655
 # Window pigment is separate from tinted equipment / vehicle / solar glass.
 const WINDOW = 0x1274655
+# Vehicle lamps have their own night-only emission, not Christmas twinkle.
+const HEADLAMP = 0x1ffe0a1
+const TAILLAMP = 0x1e34a34
+const NAV_GREEN = 0x13dbb72
 const SLATE = 0x64686c
 const TERRACOTTA = 0xbf5232
 const COPPER = 0x48837e
@@ -205,20 +209,23 @@ void fragment(){
 	if(lamp_strength>0.001 && wp.y<2.1){
 		vec3 lamps=texture(lamp_field,(wp.xz+vec2(0.5))/lamp_extent).rgb;
 		float falloff=1.0-smoothstep(0.42,2.1,wp.y);
-		vec3 lit=tint*lamps*lamp_strength*falloff*0.72;
+		vec3 lit=tint*lamps*lamp_strength*falloff*0.95;
 		EMISSION=OUTPUT_IS_SRGB ? lit : srgb_to_linear(lit);
 	}
 	if(pigment.a>0.96 && pigment.a<0.995){
 		float twinkle=0.88+0.12*sin(TIME*2.7+wp.x*4.2+wp.z*3.1);
-		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.32+holiday_glow*2.65)*twinkle;
+		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.32+holiday_glow*3.10)*twinkle;
 		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
+	} else if(pigment.a>0.565 && pigment.a<0.595){
+		vec3 lamp=srgb_to_linear(pigment.rgb)*smoothstep(0.15,0.72,dusk)*2.75;
+		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(lamp) : lamp;
 	} else if(pigment.a>0.49 && pigment.a<0.53){
 		// All inhabited-era buildings can use oil/candle light even before power.
 		// Powered windows are brighter; pane lighting is independent of camera,
 		// weather, point-light budget and the street lamp field.
 		float evening=smoothstep(0.18,0.83,dusk);
 		vec3 warm=mix(vec3(1.0,0.59,0.24),vec3(1.0,0.83,0.53),house_seed);
-		vec3 emission_linear=srgb_to_linear(warm)*evening*mix(0.82,1.65,clamp(powered,0.,1.));
+		vec3 emission_linear=srgb_to_linear(warm)*evening*mix(1.02,2.00,clamp(powered,0.,1.));
 		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
 	}
 }
@@ -233,6 +240,7 @@ func paint(c:int) -> Color:
 		var col := Color.hex(((c & 0xffffff)<<8)|255)
 		if c in [0xff735d,0xffdc86,0x78e9b4,0x82c8ff,0xffb8d1]: col.a = 0.98
 		elif c == WINDOW: col.a = 0.51
+		elif c in [HEADLAMP,TAILLAMP,NAV_GREEN]:col.a=0.58
 		elif c == GLASS: col.a = 0.55
 		elif c == 0x3c66a5: col.a = 0.12
 		elif c == 0xb0aa91: col.a = 0.205
@@ -687,6 +695,22 @@ func housing(id:int):
 					box(0.166*i,side*0.218,0.41,0.106,0.122,0.118,STONE)
 					box(0.166*i,side*0.28,0.448,0.059,0.01,0.069,WINDOW)
 					roof(0.166*i,side*0.21,0.53,0.152,0.17,0.081,SLATE,0.1)
+			# Pointed stone gables, narrow lancet windows, and finials.
+			for side in [-1,1]:
+				for x in [-0.235,0.235]:
+					box(x,side*0.26,0.05,0.045,0.045,0.38,STONE)
+					round_part(x,side*0.26,0.43,0.033,0.0,0.095,SLATE,4)
+				for x in [-0.15,0.0,0.15]:
+					box(x,side*0.254,0.27,0.056,0.011,0.086,WINDOW)
+					# Diamond top creates a pointed lancet silhouette.
+					var saved:=painting
+					painting=Transform3D(Basis(Vector3.BACK,PI/4),Vector3(x,0.354,side*0.254))
+					box(0,0,-0.023,0.04,0.012,0.04,WINDOW)
+					painting=saved
+			for side in [-1,1]:
+				box(side*0.31,0,0.034,0.035,0.33,0.4,STONE)
+				round_part(side*0.327,0,0.443,0.06,0.0,0.19,SLATE,4)
+				box(side*0.327,0,0.628,0.012,0.012,0.045,GOLD)
 		if id==102:
 			for i in [-1,1]: round_part(i*0.096,0.316,0.043,0.016,0.016,0.223,IVORY)
 			box(0,0.3,0.26,0.27,0.15,0.03,IVORY)
@@ -1383,6 +1407,9 @@ func moving_model(id:int,gait:int):
 				wheel(-0.18,side*0.08,0.061,0.061,0x443024)
 				wheel(-0.065,side*0.08,0.041,0.041,0x443024)
 				box(-0.01,side*0.053,0.10,0.23,0.013,0.012,OAK)
+				# Oil lamps mounted on the carriage, not on the horse.
+				box(-0.055,side*0.082,0.188,0.028,0.022,0.036,0x504132)
+				box(-0.042,side*0.082,0.195,0.007,0.016,0.021,HEADLAMP)
 		return
 	if id in [301,308]:
 		var pose:=sin(TAU*gait/8.0)*0.52
@@ -1421,6 +1448,10 @@ func moving_model(id:int,gait:int):
 			for j in 3:
 				box(length*(0.12+j*0.09),0,0.031,length*0.08,width*0.65,0.062,[0xb96b46,0x6a8080,0x8b7753][j])
 			round_part(-length*0.22,0,0.12,0.025,0.02,0.10,SLATE,8)
+		# Navigation lights: forward lantern, port red, starboard green.
+		box(length*0.37,0,0.058,0.020,0.020,0.025,HEADLAMP)
+		box(-length*0.11,-width*0.46,0.119,0.020,0.020,0.022,TAILLAMP)
+		box(-length*0.11,width*0.46,0.119,0.020,0.020,0.022,NAV_GREEN)
 		return
 	if id>=316 and id<=321:
 		rail_vehicle(id)
@@ -1433,7 +1464,8 @@ func moving_model(id:int,gait:int):
 	box(0.025,0,0.158,length*0.58,width*0.92,0.016,IVORY if id in [310,302] else color)
 	for side in [-1,1]:
 		for j in [-1,1]: wheel(j*length*0.32,side*width*0.50,0.033,0.034,0x292726)
-		box(length*0.5,side*width*0.32,0.062,0.008,0.035,0.021,0xf1df9e)
+		box(length*0.5,side*width*0.32,0.062,0.008,0.035,0.021,HEADLAMP)
+		box(-length*0.5,side*width*0.32,0.062,0.008,0.028,0.018,TAILLAMP)
 	if id in [309,310,311]: box(0,0,0.175,0.078,0.04,0.018,0xc74b35 if id==309 else 0x3e7db1)
 
 # Historic consist models based on City Evolution's own era sprites.
@@ -1464,7 +1496,7 @@ func rail_vehicle(id:int):
 		round_part(0.28,0,0.24,0.032,0.038,0.115,base_col,10)
 		round_part(0.10,0,0.24,0.042,0.029,0.055,0xa78744,10)
 		box(0.37,0,0.15,0.023,0.18,0.045,frame_col)
-		box(0.38,0,0.195,0.012,0.044,0.039,GOLD)
+		box(0.38,0,0.195,0.012,0.044,0.039,HEADLAMP)
 	elif id==321:
 		# Modern electric locomotive: long body, enclosed cab, pantograph.
 		box(0,0,0.105,0.735,0.205,0.187,0x436b79)
@@ -1487,7 +1519,7 @@ func rail_vehicle(id:int):
 		box(0,0,0.29,0.75,0.224,0.024,SLATE)
 		for side in [-1,1]:
 			for j in 5:
-				box((j-2)*0.128,side*0.105,0.202,0.086,0.007,0.063,GLASS)
+				box((j-2)*0.128,side*0.105,0.202,0.086,0.007,0.063,WINDOW)
 			box(0,side*0.108,0.174,0.72,0.008,0.018,IVORY)
 	else:
 		box(0,0,0.105,0.71,0.205,0.176,0x42605b)
@@ -1498,6 +1530,9 @@ func rail_vehicle(id:int):
 			box(0,side*0.108,0.159,0.69,0.008,0.024,0xd8b346)
 			for j in 4:box(-0.25+j*0.065,side*0.107,0.216,0.027,0.006,0.045,SLATE)
 		round_part(-0.05,0,0.28,0.023,0.023,0.031,base_col,8)
+	for side in [-1,1]:
+		if not coach:box(0.374,side*0.064,0.12,0.014,0.026,0.025,HEADLAMP)
+		box(-0.374,side*0.068,0.12,0.014,0.024,0.020,TAILLAMP)
 
 # A thin 3D timber/metal cable segment, with an orthonormal frame.
 func rod(a:Vector3,b:Vector3,w:float,col:int):
@@ -1524,7 +1559,31 @@ func holiday_string(a:Vector3,b:Vector3,sag:float,count:int,style:int):
 		prev=at
 
 func effect_model(id:int,v:int):
-	if id==416:
+	if id==421:
+		# School swing, with a seated rider on the moving ropes. Variant 24
+		# represents a parked empty swing when school is closed.
+		var pivot:=Vector3(0,0.17,0)
+		var phase:=0.0 if v==24 else sin(v*TAU/24.0)*0.63
+		var height:=0.13
+		var seat:=pivot+Vector3(0,-cos(phase)*height,sin(phase)*height)
+		for side in [-1,1]:
+			rod(Vector3(side*0.065,0,0.047),pivot+Vector3(side*0.065,0,0),0.009,SLATE)
+			rod(Vector3(side*0.065,0,-0.047),pivot+Vector3(side*0.065,0,0),0.009,SLATE)
+			rod(pivot+Vector3(side*0.021,0,0),seat+Vector3(side*0.021,0,0),0.003,OAK)
+		rod(pivot+Vector3(-0.077,0,0),pivot+Vector3(0.077,0,0),0.009,SLATE)
+		box(seat.x,seat.z,seat.y,0.052,0.037,0.008,OAK)
+		if v!=24:
+			round_part(seat.x,seat.z,seat.y+0.008,0.020,0.018,0.035,0x547589,8)
+			round_part(seat.x,seat.z,seat.y+0.043,0.017,0.016,0.027,0xd5a77d,8)
+			for side in [-1,1]:rod(seat+Vector3(side*0.012,0.01,0),seat+Vector3(side*0.012,-0.018,0.036),0.012,SLATE)
+	elif id==422:
+		# Protest placards animate with the moving crowd.
+		moving_model(301,v%8)
+		var offset:=sin(v*TAU/8.0)*0.025
+		rod(Vector3(0.035,0.13,0.035),Vector3(0.035,0.32+offset,0.035),0.009,OAK)
+		box(0.035,0.035,0.28+offset,0.094,0.013,0.065,IVORY)
+		box(0.035,0.026,0.31+offset,0.070,0.006,0.010,TERRACOTTA)
+	elif id==416:
 		var y:=0.095+0.471*(1.0-cos(v*TAU/32.0))
 		box(0.06,0.37,y+0.074,0.009,0.009,1.14-y,SLATE)
 		box(0.06,0.37,y,0.126,0.105,0.074,IVORY)
@@ -1811,6 +1870,34 @@ func tourism(id:int):
 		for x in [-0.39,0.39]:
 			round_part(x,0.367,0.042,0.016,0.016,0.17,GOLD)
 
+# Park parcels retain the native path variants. Open lawns alternate with
+# trees and furnishings rather than repeating four identical trees per tile.
+func city_park(v:int):
+	var style:=v%5
+	var detail:=v/5
+	box(0,0,0,1,1,0.012,0x85a352)
+	if style in [1,4]:box(0,0,0.013,0.24,1,0.012,PATH)
+	if style in [2,4]:box(0,0,0.014,1,0.24,0.012,PATH)
+	if style==4:
+		round_part(0,0,0.025,0.21,0.21,0.035,STONE,16)
+		round_part(0,0,0.06,0.177,0.177,0.006,0x3c66a5,16)
+		round_part(0,0,0.06,0.025,0.019,0.12,STONE,8)
+		round_part(0,0,0.17,0.055,0.045,0.024,0x3c66a5,12)
+	elif style==0:
+		if detail%3==0:tree(-0.23,-0.13,0.73,0)
+		elif detail%3==1:tree(0.25,0.22,0.66,2)
+		else:
+			for x in [-0.23,0.24]:shrub(x,0.1,0.02,0.055,HEDGE)
+		for j in 3:
+			shrub(-0.25+0.25*j,0.34,0.02,0.035,[0xf1b16c,0xbb747b,0xeebc58][detail%3])
+	else:
+		var x:=0.35 if style==1 else 0.0
+		var z:=0.0 if style==1 else 0.35
+		box(x,z,0.075,0.18,0.075,0.022,OAK)
+		box(x,z-0.036,0.097,0.18,0.014,0.065,OAK)
+		for a in [-1,1]:box(x+a*0.064,z,0.022,0.016,0.056,0.057,SLATE)
+		if detail%2==0:tree(-0.34,-0.34,0.54,detail%3)
+
 func get_mesh(id:int,variant:=0) -> ArrayMesh:
 	if id==21:return water_tile()
 	var key:=Vector2i(id,variant)
@@ -1847,12 +1934,13 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 		for x in [-0.345,-0.115,0.115,0.345]:
 			for j in 3:tree(x,-0.34+j*0.248,0.51,1)
 		for j in 3:rod(Vector3(-0.383,0.067,0.261+j*0.086),Vector3(0.204,0.067,0.261+j*0.086),0.077,OAK)
-	elif id in [19,50,75]:
+	elif id==75:
+		city_park(variant)
+	elif id in [19,50]:
 		box(0,0,0,1,1,0.01,0x709939)
-		if id!=75 or variant in [1,4]: box(0,0,0.012,0.15,1,0.009,PATH)
-		if id!=75 or variant in [2,4]: box(0,0,0.013,1,0.15,0.009,PATH)
-		if id==75 and variant==4: round_part(0,0,0.025,0.18,0.16,0.074,0x3c66a5,16)
-		if id==50: round_part(0,0,0.022,0.35,0.35,0.01,0x3c66a5,16)
+		box(0,0,0.012,0.15,1,0.009,PATH)
+		box(0,0,0.013,1,0.15,0.009,PATH)
+		if id==50:round_part(0,0,0.022,0.35,0.35,0.01,0x3c66a5,16)
 		else:
 			for i in 4: tree(-0.255+0.51*(i%2),-0.255+0.51*floori(i/2.0),0.58,i%3)
 	elif id in [32,34]:
