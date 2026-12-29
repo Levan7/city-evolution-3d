@@ -557,25 +557,54 @@ public:
         return {};
     }
 
-    PackedStringArray take_messages() {
-        PackedStringArray result;
+    Array take_messages() {
+        Array result;
         if (!world) return result;
+        auto add = [&](const std::string& title, const std::string& body,
+                       const std::string& icon, Vector2i location = {-1,-1},
+                       bool launch = false) {
+            Dictionary d;
+            d["title"] = gd(title);
+            d["text"] = gd(body);
+            d["icon"] = gd(icon);
+            d["location"] = location;
+            d["launch"] = launch;
+            result.append(d);
+        };
         auto& civic = world->civic;
-        // The SDL front end consumes these two flags separately from popMessage.
-        if (civic.corruptionNoticePending) {
+        if (civic.corruptionNoticePending && civic.policeAvailable(*world)) {
             civic.corruptionNoticePending = false;
             if (civic.missingFunds > 0)
-                result.append(gd("Corruption scandal: $" + std::to_string(civic.missingFunds)
-                    + " missing. Fund police at 60% or more, supply stations and build a courthouse."));
+                add("Corruption scandal", "$" + std::to_string(civic.missingFunds)
+                    + " in public funds are missing. Restore police funding to at least 60%, supply nearby stations and establish courts to support investigations.", "warning");
         }
         if (civic.zombieNoticePending) {
             civic.zombieNoticePending = false;
-            result.append(gd("Pollution outbreak: zombies reported. Support the police response and reduce pollution."));
+            add("Pollution outbreak", "Your city was so polluted that zombies appeared. S.T.A.R.S. report for duty! Police crews are responding; reduce pollution to prevent another outbreak.", "warning");
         }
         for (int i = 0; i < 32; ++i) {
             auto message = world->popMessage();
             if (!message) break;
-            result.append(message_text(std::move(message)));
+            if (auto m = dynamic_message_cast<CityRequirementMessage>(message))
+                add("City requirements", m->text, "info");
+            else if (auto m = dynamic_message_cast<FireStartedMessage>(message))
+                add("Fire!", "A fire was reported at a " + m->getGroup().name
+                    + ". A funded, staffed fire station can send a crew if it has a route.", "warning", {m->getPoint().x,m->getPoint().y});
+            else if (auto m = dynamic_message_cast<OutOfMoneyMessage>(message)) {
+                if (m->isOutOfCredit())
+                    add("Warning!", "Out of credit. Further purchases may be blocked until the city recovers.", "warning");
+                // Ordinary debt crossings remain City Times entries (Hotfix 2).
+            } else if (auto m = dynamic_message_cast<RocketReadyMessage>(message))
+                add("Rocket Ready", "A rocket has finished construction and is ready for takeoff. Launch now or later?", "info", {m->getPoint().x,m->getPoint().y}, true);
+            else if (auto m = dynamic_message_cast<RocketResultMessage>(message))
+                add(m->getResult()==RocketResultMessage::LaunchResult::EVAC_WIN ? "You Won!" : "Rocket Launched",
+                    m->str(), m->getResult()==RocketResultMessage::LaunchResult::FAIL ? "warning" : "info");
+            else if (dynamic_message_cast<NoPeopleLeftMessage>(message))
+                add("You Lost!", "Everyone died. Your city has fallen into ruin.", "warning");
+            else if (dynamic_message_cast<SustainableEconomyMessage>(message))
+                add("You Won!", "The city council has determined the economy is sustainable and may continue indefinitely in prosperity.", "info");
+            else if (!dynamic_message_cast<OutsideMapMessage>(message))
+                add("City notice", message->str(), "info");
         }
         return result;
     }
@@ -645,6 +674,7 @@ public:
         d["thefts_solved"] = c.theftsSolved;
         d["justice"] = c.justiceCoverage;
         d["missing_funds"] = c.missingFunds;
+        d["police_available"] = c.policeAvailable(*world);
         d["recovered_funds"] = -1LL * world->stats.income.recovered_funds.acc;
         d["tax_referendum"] = e.taxReferendum;
         d["quick_seasons"] = e.quickSeasons;
@@ -731,6 +761,9 @@ public:
         auto* group = c ? c->constructionGroup : map_tile.getTileConstructionGroup();
         d["name"] = gd(group->getName());
         d["id"] = group->group;
+        const auto* sound_resource = c ? c->soundGroup : map_tile.getTileResourceGroup();
+        d["sound_resource"] = sound_resource ? gd(sound_resource->resourceID) : String();
+        d["base_resource"] = gd(group->resourceID);
         d["anchor"] = c ? Vector2i(c->point.x, c->point.y) : tile;
         d["size"] = group->size;
         d["pollution"] = map_tile.pollution;

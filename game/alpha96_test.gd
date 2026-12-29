@@ -106,6 +106,13 @@ func run():
 		m.advance_atmosphere(0,true)
 		m.update_view()
 		await capture("night")
+		m.distance=55.0
+		m.center_on(g.stats.focus)
+		m.update_view()
+		await capture("night-wide")
+		g._show_modal_alert({"title":"New Buildings and Tools","text":"Available in the build menu:\nElementary School","icon":"invention"})
+		await capture("notification")
+		g._close_modal()
 		print("PASS rendered comparable reference scenes on ",actual," / ",RenderingServer.get_current_rendering_driver_name())
 	g.queue_free()
 	await process_frame

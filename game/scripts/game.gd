@@ -20,6 +20,8 @@ const SIZES := [50, 100, 150, 200, 300, 400]
 const WEATHER := ["Clear", "Clouds", "Rain", "Storm", "Snow"]
 const TOOLS := {"Tools": [0, -1, -2, -3], "Homes": [4, 36, 37, 38, 39, 40, 64, 65, 66, 101, 102, 103, 104, 106], "Food": [6, 5, 41, 53, 54, 79, 93, 94, 95, 96], "Services": [26, 13, 30, 22, 31, 63, 70, 88, 89], "Streets": [7, 11, 85], "Buses": [55, 56], "Rail": [9, 57], "Metro": [60, 58], "Elevated": [61, 59], "Freight": [17, 51, 71, 87], "Power": [1, 10, 2, 3, 24, 74, 49, 82, 83], "Mining": [8, 15, 97, 98], "Industry": [29, 27, 28, 12, 18, 52, 67, 68, 69, 72, 73, 86, 99, 100], "Land": [19, 16, 20, 14, 75, 80, 81, 84], "Civic": [25, 23, 62, 76, 77, 78, 90, 91, 92, 105, 107, 108, 109, 110]}
 const CATEGORIES := {"Tools": "images/readable/BPPointerButton-category.png", "Homes": "images/readable/BPResidenceButton-category.png", "Food": "images/readable/BPFarmButton-category.png", "Services": "images/readable/BPSchoolButton-category.png", "Streets": "images/readable/BPTransportButton-category.png", "Buses": "images/readable/BPBusButton-category.png", "Rail": "images/readable/BPRailButton-category.png", "Metro": "images/readable/BPMetroButton-category.png", "Elevated": "images/readable/BPElevatedButton-category.png", "Freight": "images/readable/BPFreightButton-category.png", "Power": "images/readable/BPPowerButton-category.png", "Mining": "images/readable/BPMiningButton-category.png", "Industry": "images/readable/BPIndustryButton-category.png", "Land": "images/readable/BPLandButton-category.png", "Civic": "images/readable/BPCivicButton-category.png"}
+var inspection_sounds:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/inspection_sounds.json"))
+var last_church_bell:int=-1800
 const ICONS := {0: 'images/readable/BPMPointerButton-building.png', -1: 'images/readable/BPMBullDozeButton-building.png', -2: 'images/readable/BPMWaterButton-building.png', -3: 'images/readable/BPMEvacuateButton-building.png', 4: 'images/readable/BPMResidence1Button-building.png', 36: 'images/readable/BPMResidence2Button-building.png', 37: 'images/readable/BPMResidence3Button-building.png', 38: 'images/readable/BPMResidence4Button-building.png', 39: 'images/readable/BPMResidence5Button-building.png', 40: 'images/readable/BPMResidence6Button-building.png', 64: 'images/catalog/BuildIvory.png', 65: 'images/catalog/BuildBrick.png', 66: 'images/catalog/BuildSand.png', 101: 'images/tiles/dacha.png', 102: 'images/tiles/villa.png', 103: 'images/tiles/luxuryhome.png', 104: 'images/tiles/residentialtower.png', 106: 'images/tiles/gothic-home.png', 6: 'images/readable/BPMMarketButton-building.png', 5: 'images/readable/BPMFarmButton-building.png', 41: 'images/readable/BPMWaterwellButton-building.png', 53: 'images/readable/BPMCafeButton-building.png', 54: 'images/readable/BPMFoodHallButton-building.png', 79: 'images/tiles/fishing-station.png', 93: 'images/tiles/city-vineyard.png', 94: 'images/tiles/city-winery.png', 95: 'images/tiles/sparkling-cellar.png', 96: 'images/tiles/city-distillery.png', 26: 'images/readable/BPMSchoolButton-building.png', 13: 'images/readable/BPMUniversityButton-building.png', 30: 'images/readable/BPMFireButton-building.png', 22: 'images/readable/BPMHealthButton-building.png', 31: 'images/tiles/lower-revamp10-sports-00.png', 63: 'images/catalog/BuildPolice.png', 70: 'images/tiles/football-stadium.png', 88: 'images/tiles/regional-hospital.png', 89: 'images/tiles/university-campus.png', 7: 'images/readable/BPMTrackButton-building.png', 11: 'images/readable/BPMStreetButton-building.png', 85: 'images/tiles/ev-charging.png', 55: 'images/readable/BPMBusStopButton-building.png', 56: 'images/readable/BPMBusTerminalButton-building.png', 9: 'images/readable/BPMRailButton-building.png', 57: 'images/readable/BPMRailStationButton-building.png', 60: 'images/readable/BPMMetroTrackButton-building.png', 58: 'images/readable/BPMMetroStationButton-building.png', 61: 'images/readable/BPMElevatedTrackButton-building.png', 59: 'images/readable/BPMElevatedStationButton-building.png', 17: 'images/readable/BPMPortButton-building.png', 51: 'images/readable/BPMWarehouseButton-building.png', 71: 'images/tiles/large-warehouse.png', 87: 'images/tiles/delivery-hub.png', 1: 'images/readable/BPMPowerLineButton-building.png', 10: 'images/readable/BPMCoalPSButton-building.png', 2: 'images/readable/BPMSolarPSButton-building.png', 3: 'images/readable/BPMSubstationButton-building.png', 24: 'images/tiles/windmill1w.png', 74: 'images/tiles/nuclear-power.png', 49: 'images/tiles/art01-scale-wind-turbine-00.png', 82: 'images/tiles/utility-solar-farm.png', 83: 'images/tiles/grid-battery.png', 8: 'images/readable/BPMCoalButton-building.png', 15: 'images/readable/BPMOreButton-building.png', 97: 'images/tiles/gold-mine.png', 98: 'images/tiles/oil-well.png', 29: 'images/readable/BPMPotteryButton-building.png', 27: 'images/readable/BPMBlacksmithButton-building.png', 28: 'images/readable/BPMMillButton-building.png', 12: 'images/readable/BPMLIndustryButton-building.png', 18: 'images/readable/BPMHIndustryButton-building.png', 52: 'images/readable/BPMTechCampusButton-building.png', 67: 'images/catalog/BuildGlass.png', 68: 'images/catalog/BuildBronze.png', 69: 'images/catalog/BuildDeco.png', 72: 'images/tiles/computer-factory.png', 73: 'images/tiles/car-factory.png', 86: 'images/tiles/data-center.png', 99: 'images/tiles/oil-refinery.png', 100: 'images/tiles/jewelry-shop.png', 19: 'images/readable/BPMParkButton-building.png', 16: 'images/readable/BPMTipButton-building.png', 20: 'images/readable/BPMRecycleButton-building.png', 14: 'images/readable/BPMCommuneButton-building.png', 75: 'images/readable/BPMCityParkButton-building.png', 80: 'images/tiles/wood-farm.png', 81: 'images/tiles/lumber-sawmill.png', 84: 'images/tiles/waste-energy.png', 25: 'images/readable/BPMMonumentButton-building.png', 23: 'images/readable/BPMRocketButton-building.png', 62: 'images/help-art01/GeorgianChurch-icon.png', 76: 'images/tiles/airport.png', 77: 'images/tiles/racing-circuit.png', 78: 'images/tiles/amusement-park.png', 90: 'images/tiles/city-hotel.png', 91: 'images/tiles/convention-center.png', 92: 'images/tiles/city-museum.png', 105: 'images/tiles/cinema.png', 107: 'images/tiles/gothic-city-hall.png', 108: 'images/tiles/parliament.png', 109: 'images/tiles/courthouse.png', 110: 'images/tiles/municipal-bank.png'}
 const CAPTIONS := {64: ['Ivory homes', 12, 52, 52, 53], 65: ['Brick homes', 12, 52, 52, 53], 66: ['Sand homes', 12, 52, 52, 53], 101: ['Dacha', 10, 54, 46, 51], 102: ['Villa', 10, 54, 46, 51], 103: ['Luxury apts.', 10, 54, 46, 51], 104: ['Residential tower', 10, 54, 46, 51], 106: ['Gothic home', 10, 54, 46, 51], 79: ['Fishing dock', 11, 54, 48, 53], 93: ['Vineyard', 11, 54, 48, 53], 94: ['Winery', 11, 54, 48, 53], 95: ['Sparkling wine', 10, 54, 48, 53], 96: ['Distillery', 11, 54, 48, 53], 31: ['Sports Palace', 10, 54, 48, 53], 63: ['Police', 12, 52, 52, 53], 70: ['Football stadium', 10, 42, 42, 44], 88: ['Hospital', 11, 54, 48, 53], 89: ['Adv. campus', 11, 54, 48, 53], 85: ['EV charging', 11, 54, 48, 53], 71: ['Distribution ctr.', 10, 42, 42, 44], 87: ['Delivery hub', 11, 54, 48, 53], 24: ['Local windmill', 11, 52, 52, 53], 74: ['Nuclear power', 11, 52, 52, 53], 49: ['Grid turbine', 11, 52, 52, 53], 82: ['Solar farm', 11, 54, 48, 53], 83: ['Grid battery', 11, 54, 48, 53], 97: ['Gold mine', 11, 54, 48, 53], 98: ['Oil well', 11, 54, 48, 53], 67: ['Glass offices', 12, 52, 52, 53], 68: ['Bronze offices', 12, 52, 52, 53], 69: ['Art Deco', 12, 52, 52, 53], 72: ['Computer factory', 10, 42, 42, 44], 73: ['Car factory', 11, 52, 52, 53], 86: ['Data center', 11, 54, 48, 53], 99: ['Oil refinery', 11, 54, 48, 53], 100: ['Jewelry shop', 11, 54, 48, 53], 80: ['Wood farm', 11, 54, 48, 53], 81: ['Sawmill', 11, 54, 48, 53], 84: ['Waste power', 11, 54, 48, 53], 62: ['Church', 12, 52, 52, 53], 76: ['Airport', 10, 70, 50, 53], 77: ['Grand Prix circuit', 10, 70, 50, 53], 78: ['Amusement park', 10, 70, 50, 53], 90: ['Hotel', 11, 54, 48, 53], 91: ['Convention', 11, 54, 48, 53], 92: ['Museum', 11, 54, 48, 53], 105: ['Cinema', 10, 54, 46, 51], 107: ['City hall', 10, 54, 46, 51], 108: ['Parliament', 10, 54, 46, 51], 109: ['Courthouse', 10, 54, 46, 51], 110: ['Municipal bank', 10, 54, 46, 51]}
 const COMMODITY_MAPS := ["Food","Labor","Coal","Goods","Ore","Steel","Waste","Low-voltage power","High-voltage power","Water","Timber","Grapes","Wine","Sparkling wine","Spirits","Computers","Gold","Crude oil","Fuel gas"]
@@ -138,6 +140,8 @@ func _ready() -> void:
 		set_process(false)
 		return
 	audio_available = DisplayServer.get_name() != "headless"
+	if audio_available:
+		DisplayServer.set_icon(preload("res://assets/io.github.lincity_ng.lincity-ng_2x.png").get_image())
 	get_window().min_size = Vector2i(960, 640)
 	config.load("user://preferences.cfg")
 	if DisplayServer.get_name()!="headless":
@@ -266,7 +270,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 39   ·   3D Alpha 9.7",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 39 Hotfix 1   ·   3D Alpha 9.8",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -791,6 +795,8 @@ func _prepare_city_view() -> void:
 	engine.advance(0,0) # establish the live holiday state before the first render
 	stats = engine.snapshot()
 	alerts.clear()
+	modal_alerts.clear()
+	announced_buildings.clear()
 	recent_alerts.clear()
 	alert_seconds=0
 	previous_news=stats.headlines
@@ -846,7 +852,7 @@ func _enter_city() -> void:
 	_set_tool(QUERY)
 	_set_speed(1)
 	_collect_alerts()
-	if stats.missing_funds>0 and alerts.is_empty():
+	if stats.get("police_available",false) and stats.missing_funds>0 and alerts.is_empty() and modal_alerts.is_empty():
 		_queue_alert("Missing public funds: $%s. Review police funding and courts under Law / Bank."%_comma(stats.missing_funds),true)
 	_apply_sky()
 	_refresh_hud(true)
@@ -1090,15 +1096,16 @@ func _refresh_catalogue(announce: bool) -> void:
 	var unlocked := PackedStringArray()
 	for row: Dictionary in engine.catalogue():
 		var id: int = row.id
-		if announce and row.unlocked and catalogue.has(id) and not catalogue[id].unlocked:
-			unlocked.append(row.name)
+		if row.unlocked and not announced_buildings.has(id):
+			announced_buildings[id]=true
+			if announce: unlocked.append(row.name)
 		catalogue[id] = row
 		if build_panel.visible and build_buttons.has(id):
 			_build_button_status(build_buttons[id], row)
 	if not unlocked.is_empty():
 		var message:="Now available · " + ", ".join(unlocked)
 		_notice(message)
-		_queue_alert(message,true)
+		_queue_modal_alert({"title":"New Buildings and Tools","text":"Available in the build menu:\n"+"\n".join(unlocked),"icon":"invention"})
 
 
 func _build_button_status(button: Button, item: Dictionary) -> void:
@@ -1278,7 +1285,7 @@ func _process(delta: float) -> void:
 				autosave_elapsed = 0.0
 				_save_city(AUTO_SAVE)
 	if animation_accumulator >= 1.0 / 30.0:
-		var days := mini(floori(tick_accumulator), 8)
+		var days := mini(floori(tick_accumulator), 8) if not is_instance_valid(modal) and not dialog_open else 0
 		tick_accumulator -= days
 		var error: String = engine.advance(days, roundi(animation_accumulator * 1000.0))
 		animation_accumulator = 0.0
@@ -1626,6 +1633,8 @@ func _use_tool(tile: Vector2i, id: int, quiet := false) -> void:
 
 
 # Independent of the status line, which hover help and simulation ticks replace.
+var announced_buildings:Dictionary={}
+var modal_alerts:Array[Dictionary]=[]
 var alerts:Array[String]=[]
 var recent_alerts:Array[String]=[]
 var previous_news:=PackedStringArray()
@@ -1637,19 +1646,94 @@ func _queue_alert(message:String,urgent:=false):
 	if message.is_empty() or alerts.has(message):return
 	recent_alerts.push_front(message)
 	if recent_alerts.size()>64:recent_alerts.pop_back()
-	if urgent:
+	if urgent and alert_seconds<=0:
 		alerts.push_front(message)
-		alert_seconds=0
 	else:alerts.append(message)
 	if alerts.size()>32:alerts.pop_back()
+
+# Important simulation events use an acknowledged, paused dialog, just like
+# the 2D game's DialogBuilder. News-only items remain non-blocking.
+func _queue_modal_alert(event:Dictionary):
+	var line:String=str(event.title)+": "+str(event.text)
+	if modal_alerts.has(event):return
+	modal_alerts.append(event)
+	recent_alerts.push_front(line)
+	if recent_alerts.size()>64:recent_alerts.pop_back()
+
+func _notification_button(panel:Control,caption:String,rect:Rect2,action:Callable)->Button:
+	var b:=UI.button(caption,action)
+	if caption in ["OK","Later","Launch now"]:
+		var stem:="nobutton" if caption=="Later" else "yesbutton"
+		for state in ["normal","hover","pressed"]:
+			var suffix:="" if state=="normal" else ("-hover" if state=="hover" else "-clicked")
+			var style:=StyleBoxTexture.new()
+			style.texture=load("res://assets/images/gui/dialogs/"+stem+suffix+".png")
+			b.add_theme_stylebox_override(state,style)
+	else:
+		for state in ["normal","hover","pressed"]:
+			b.add_theme_stylebox_override(state,UI.box(Color("#202d9b") if state=="normal" else Color("#3e53cc"),Color("#8195e2"),1,4,6,2))
+	_place(panel,b,rect)
+	return b
+
+func _show_modal_alert(event:Dictionary):
+	_begin_window(event.title)
+	modal.set_meta("notification",true)
+	tick_accumulator=0.0
+	var panel:=Panel.new()
+	panel.name="Notification"
+	panel.add_theme_stylebox_override("panel",UI.box(Color("#14252d"),Color("#233840"),4,0))
+	modal.add_child(panel)
+	panel.size=Vector2(700,540)
+	var bounds:=modal
+	var fit:=func():
+		if not is_instance_valid(panel):return
+		panel.scale=Vector2.ONE*minf(1.0,minf((bounds.size.x-12)/700.0,(bounds.size.y-12)/540.0))
+		_fit_window(panel)
+	bounds.resized.connect(fit)
+	fit.call()
+	var cap:=ColorRect.new()
+	cap.color=Color("#27443e")
+	_place(panel,cap,Rect2(10,10,680,32))
+	_drag_title(cap,panel)
+	_text(panel,Rect2(10,10,680,32),event.title,22)
+	var img:=TextureRect.new()
+	img.texture=preload("res://assets/images/gui/dialogs/invention.png") if event.get("icon")=="invention" else (preload("res://assets/images/gui/dialogs/warning.png") if event.get("icon")=="warning" else preload("res://assets/images/gui/dialogs/info.png"))
+	img.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_place(panel,img,Rect2(26,230,64,64))
+	var scroll:=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	_place(panel,scroll,Rect2(104,45,572,416))
+	var body:=UI.column(scroll,5)
+	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var label:=UI.label(event.text,19,Color("#edf1ed"))
+	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size.x=548
+	body.add_child(label)
+	var loc:Vector2i=event.get("location",INVALID_TILE)
+	if event.get("launch",false):
+		_notification_button(panel,"Launch now",Rect2(185,493,145,30),func():
+			engine.launch_rocket(loc)
+			_close_modal())
+		_notification_button(panel,"Later",Rect2(370,493,145,30),_close_modal)
+	elif _valid_tile(loc):
+		_notification_button(panel,"Go to location",Rect2(160,493,175,30),func():
+			_close_modal()
+			_set_tool(QUERY)
+			map.center_on(loc)
+			_select(loc))
+		_notification_button(panel,"OK",Rect2(385,493,100,30),_close_modal)
+	else:
+		_notification_button(panel,"OK",Rect2(300,493,100,30),_close_modal)
+	_effect("Click.wav",-10.0)
 
 func _collect_alerts():
 	var scandal:=false
 	var outbreak:=false
-	for message in engine.take_messages():
-		scandal=scandal or message.begins_with("Corruption scandal")
-		outbreak=outbreak or message.begins_with("Pollution outbreak")
-		_queue_alert(message,true)
+	for event:Dictionary in engine.take_messages():
+		scandal=scandal or event.title=="Corruption scandal"
+		outbreak=outbreak or event.title=="Pollution outbreak"
+		_queue_modal_alert(event)
 	# News is newest first, capped at 48. Match the previous prefix even
 	# after rollover or when identical event text occurs in successive issues.
 	var lines:PackedStringArray=stats.headlines
@@ -1662,7 +1746,7 @@ func _collect_alerts():
 	for i in range(added-1,-1,-1):
 		var line:=lines[i]
 		if line.begins_with("Year "):continue
-		if scandal and line.begins_with("Corruption scandal"):continue
+		if line.begins_with("Corruption") and (scandal or not stats.get("police_available",false)):continue
 		if outbreak and line.to_lower().contains("zombie"):continue
 		_queue_alert(line,line.begins_with("Corruption") or line.begins_with("Election "))
 	previous_news=lines
@@ -1673,6 +1757,10 @@ func _dismiss_alert():
 	if is_instance_valid(banner):banner.hide()
 
 func _show_alerts(delta:float):
+	if not modal_alerts.is_empty() and not is_instance_valid(modal) and not dialog_open and not map.fly:
+		if is_instance_valid(banner):banner.hide()
+		_show_modal_alert(modal_alerts.pop_front())
+		return
 	if not is_instance_valid(banner):
 		banner=PanelContainer.new()
 		banner.name="CityAlerts"
@@ -1762,7 +1850,22 @@ func _select(tile: Vector2i) -> void:
 	selected = tile
 	_turn(4)
 	_refresh_inspector()
-	_effect("Click.wav", -15.0)
+	_inspection_sound(engine.inspect_tile(tile))
+
+
+func _inspection_sample(data:Dictionary)->String:
+	if data.get("id",-1)==62:
+		return "ChurchBell.wav" if Time.get_ticks_msec()-last_church_bell>=1800 else "Click.wav"
+	for resource in [data.get("sound_resource",""),data.get("base_resource","")]:
+		var samples:Array=inspection_sounds.get(resource,[])
+		if not samples.is_empty():return str(samples.pick_random())
+	return "Click.wav"
+
+func _inspection_sound(data:Dictionary):
+	var file:=_inspection_sample(data)
+	if not ResourceLoader.exists("res://assets/sounds/"+file):file="Click.wav"
+	if file=="ChurchBell.wav":last_church_bell=Time.get_ticks_msec()
+	_effect(file,-15.0 if file=="Click.wav" else -12.0)
 
 
 func _refresh_inspector() -> void:

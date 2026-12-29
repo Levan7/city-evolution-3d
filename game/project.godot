@@ -2,11 +2,12 @@ config_version=5
 
 [application]
 config/name="City Evolution 3D Alpha"
-config/description="City Evolution Preview 39 running in Godot"
-config/version="0.39.0-godot3d.9.7"
+config/description="City Evolution Preview 39 Hotfix 1 running in Godot"
+config/version="0.39.1-godot3d.9.8"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://assets/io.github.lincity_ng.lincity-ng_2x.png"
+config/windows_native_icon="res://assets/city-evolution.ico"
 
 [display]
 window/size/viewport_width=1280

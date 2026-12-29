@@ -1,0 +1,521 @@
+{
+  "Airport": [
+    "RegionalAircraft.wav"
+  ],
+  "AmusementPark": [
+    "SportsCroud1.wav"
+  ],
+  "Blacksmith": [
+    "Blacksmith1.wav",
+    "Blacksmith2.wav",
+    "Blacksmith3.wav"
+  ],
+  "CarFactory": [
+    "IndustryLight1.wav"
+  ],
+  "Cinema": [
+    "SportsCroud1.wav"
+  ],
+  "CityDistillery": [
+    "IndustryLight1.wav"
+  ],
+  "CityHotel": [
+    "MarketMed1.wav"
+  ],
+  "CityMuseum": [
+    "MarketMed1.wav"
+  ],
+  "CityPark": [
+    "ParklandPlane1.wav"
+  ],
+  "CityVineyard": [
+    "Green1.wav"
+  ],
+  "CityWinery": [
+    "IndustryLight1.wav"
+  ],
+  "CoalMine": [
+    "CoalMine1.wav",
+    "TruckEngine.wav",
+    "CoalMine3.wav"
+  ],
+  "CoalMineFull": [
+    "CoalMine1.wav",
+    "TruckEngine.wav",
+    "CoalMine3.wav"
+  ],
+  "CoalMineLow": [
+    "CoalMine1.wav",
+    "TruckEngine.wav",
+    "CoalMine3.wav"
+  ],
+  "CoalMineMed": [
+    "CoalMine1.wav",
+    "TruckEngine.wav",
+    "CoalMine3.wav"
+  ],
+  "Commune": [
+    "Commune1.wav",
+    "Commune2.wav",
+    "Commune3.wav"
+  ],
+  "ComputerFactory": [
+    "IndustryLight1.wav"
+  ],
+  "ConventionCenter": [
+    "MarketMed1.wav"
+  ],
+  "Courthouse": [
+    "MarketMed1.wav"
+  ],
+  "Dacha": [
+    "ResidentialLowLow1.wav"
+  ],
+  "DataCenter": [
+    "ElectricityNoise.wav"
+  ],
+  "DeliveryHub": [
+    "TruckEngine.wav"
+  ],
+  "Desert": [
+    "Green1.wav"
+  ],
+  "EVCharging": [
+    "ElectricityNoise.wav"
+  ],
+  "EvolutionCafe": [
+    "MarketLow1.wav"
+  ],
+  "EvolutionFoodhall": [
+    "MarketLow1.wav"
+  ],
+  "EvolutionTech": [
+    "School1.wav"
+  ],
+  "EvolutionWarehouse": [
+    "TruckEngine.wav"
+  ],
+  "Farm": [
+    "Farm1.wav",
+    "Farm2.wav",
+    "Farm3.wav",
+    "OrganicFarm1.wav",
+    "OrganicFarm2.wav",
+    "OrganicFarm3.wav"
+  ],
+  "Fire": [
+    "Fire1.wav",
+    "Fire2.wav",
+    "Fire3.wav"
+  ],
+  "FireStation": [
+    "FireStation1.wav",
+    "FireStation2.wav",
+    "FireStation3.wav"
+  ],
+  "FireWasteLand": [
+    "FireWasteland1.wav"
+  ],
+  "FishingStation": [
+    "Water1.wav"
+  ],
+  "FootballStadium": [
+    "FootballCrowd.wav"
+  ],
+  "GoldMine": [
+    "CoalMine1.wav"
+  ],
+  "GothicCityHall": [
+    "MarketMed1.wav"
+  ],
+  "GothicHome": [
+    "ResidentialLowLow1.wav"
+  ],
+  "Green": [
+    "Green1.wav",
+    "Green2.wav",
+    "Green3.wav",
+    "Green4.wav"
+  ],
+  "GridBattery": [
+    "ElectricityNoise.wav"
+  ],
+  "Harbor": [
+    "Harbor1.wav",
+    "Harbor2.wav",
+    "Seagulls.wav"
+  ],
+  "Health": [
+    "Health1.wav",
+    "Health2.wav",
+    "Health3.wav",
+    "Health4.wav",
+    "Health5.wav"
+  ],
+  "IndustryHigh": [
+    "IndustryHigh1.wav",
+    "IndustryHigh2.wav",
+    "IndustryHigh3.wav"
+  ],
+  "IndustryHighH": [
+    "IndustryHigh1.wav",
+    "IndustryHigh2.wav",
+    "IndustryHigh3.wav"
+  ],
+  "IndustryHighL": [
+    "IndustryHigh1.wav",
+    "IndustryHigh2.wav",
+    "IndustryHigh3.wav"
+  ],
+  "IndustryHighM": [
+    "IndustryHigh1.wav",
+    "IndustryHigh2.wav",
+    "IndustryHigh3.wav"
+  ],
+  "IndustryLight": [
+    "IndustryLight1.wav",
+    "IndustryLight2.wav",
+    "IndustryLight3.wav"
+  ],
+  "IndustryLightH": [
+    "IndustryLight1.wav",
+    "IndustryLight2.wav",
+    "IndustryLight3.wav"
+  ],
+  "IndustryLightL": [
+    "IndustryLight1.wav",
+    "IndustryLight2.wav",
+    "IndustryLight3.wav"
+  ],
+  "IndustryLightM": [
+    "IndustryLight1.wav",
+    "IndustryLight2.wav",
+    "IndustryLight3.wav"
+  ],
+  "IndustryLightQ": [
+    "IndustryLight1.wav",
+    "IndustryLight2.wav",
+    "IndustryLight3.wav"
+  ],
+  "JewelryShop": [
+    "IndustryLight1.wav"
+  ],
+  "LargeWarehouse": [
+    "TruckEngine.wav"
+  ],
+  "LumberSawmill": [
+    "IndustryLight1.wav"
+  ],
+  "LuxuryHome": [
+    "ResidentialMed1.wav"
+  ],
+  "MarketEmpty": [
+    "MarketEmpty1.wav"
+  ],
+  "MarketFull": [
+    "MarketFull1.wav"
+  ],
+  "MarketLow": [
+    "MarketLow1.wav"
+  ],
+  "MarketMed": [
+    "MarketMed1.wav"
+  ],
+  "Mill": [
+    "Mill1.wav",
+    "Mill2.wav",
+    "Mill3.wav"
+  ],
+  "ModernCityHall": [
+    "MarketMed1.wav"
+  ],
+  "ModernParliament": [
+    "MarketMed1.wav"
+  ],
+  "Monument": [
+    "Monument1.wav",
+    "Monument2.wav",
+    "Monument3.wav"
+  ],
+  "MonumentConstruction": [
+    "MonumentConstruction1.wav",
+    "MonumentConstruction2.wav",
+    "MonumentConstruction3.wav"
+  ],
+  "MunicipalBank": [
+    "MarketMed1.wav"
+  ],
+  "NuclearPower": [
+    "ElectricityNoise.wav"
+  ],
+  "OilRefinery": [
+    "IndustryHigh1.wav"
+  ],
+  "OilWell": [
+    "TruckEngine.wav"
+  ],
+  "OreMine": [
+    "OreMine1.wav",
+    "OreMine2.wav",
+    "OreMine3.wav"
+  ],
+  "ParklandLake": [
+    "ParklandLake1.wav",
+    "ParklandLake2.wav"
+  ],
+  "ParklandPlane": [
+    "ParklandPlane1.wav",
+    "ParklandPlane2.wav",
+    "ParklandPlane3.wav"
+  ],
+  "PoliceStation": [
+    "TruckEngine.wav"
+  ],
+  "Pottery": [
+    "Pottery1.wav",
+    "Pottery2.wav"
+  ],
+  "PowerCoalEmpty": [
+    "PowerCoalEmpty.wav"
+  ],
+  "PowerCoalFull": [
+    "PowerCoalFull.wav"
+  ],
+  "PowerCoalLow": [
+    "PowerCoalLow.wav"
+  ],
+  "PowerCoalMed": [
+    "PowerCoalMed.wav"
+  ],
+  "PowerLine": [
+    "PowerLine1.wav"
+  ],
+  "PowerSolar": [
+    "ElectricityNoise.wav",
+    "PowerSolar2.wav",
+    "PowerSolar3.wav"
+  ],
+  "RacingCircuit": [
+    "GrandPrixPass.wav"
+  ],
+  "Rail": [
+    "RailTrain1.wav",
+    "RailTrain2.wav",
+    "RailTrain3.wav"
+  ],
+  "RailBridge": [
+    "RailTrain1.wav",
+    "RailTrain2.wav",
+    "RailTrain3.wav"
+  ],
+  "Recycle": [
+    "Recycle1.wav",
+    "Recycle2.wav",
+    "Recycle3.wav"
+  ],
+  "RegionalHospital": [
+    "Health1.wav"
+  ],
+  "ResidentialHighHigh": [
+    "ResidentialHigh1.wav",
+    "ResidentialHigh2.wav",
+    "ResidentialHigh3.wav"
+  ],
+  "ResidentialHighLow": [
+    "ResidentialHigh1.wav",
+    "ResidentialHigh2.wav",
+    "ResidentialHigh3.wav"
+  ],
+  "ResidentialLow": [
+    "ResidentialLow1.wav",
+    "ResidentialLow2.wav",
+    "ResidentialLow3.wav"
+  ],
+  "ResidentialLowLow": [
+    "ResidentialLowLow1.wav"
+  ],
+  "ResidentialMedHigh": [
+    "ResidentialMed1.wav",
+    "ResidentialMed2.wav",
+    "ResidentialMed3.wav"
+  ],
+  "ResidentialMedLow": [
+    "ResidentialMed1.wav",
+    "ResidentialMed2.wav",
+    "ResidentialMed3.wav"
+  ],
+  "ResidentialTower": [
+    "ResidentialHigh1.wav"
+  ],
+  "Road": [
+    "TraficHigh1.wav",
+    "TraficHigh2.wav",
+    "TraficHigh3.wav",
+    "TraficLow1.wav",
+    "TraficLow2.wav",
+    "TraficLow3.wav"
+  ],
+  "RoadBridge": [
+    "TraficHigh1.wav",
+    "TraficHigh2.wav",
+    "TraficHigh3.wav",
+    "TraficLow1.wav",
+    "TraficLow2.wav",
+    "TraficLow3.wav"
+  ],
+  "Rocket": [
+    "Rocket1.wav",
+    "Rocket2.wav",
+    "Rocket3.wav",
+    "Rocket4.wav"
+  ],
+  "School": [
+    "School1.wav",
+    "School2.wav",
+    "School3.wav"
+  ],
+  "Shanty": [
+    "Shanty1.wav",
+    "Shanty2.wav",
+    "Shanty3.wav",
+    "Shanty4.wav",
+    "Shanty5.wav"
+  ],
+  "SparklingCellar": [
+    "IndustryLight1.wav"
+  ],
+  "SportsCroud": [
+    "SportsCroud1.wav",
+    "SportsCroud2.wav",
+    "SportsCroud3.wav"
+  ],
+  "Substation": [
+    "Substation3.wav",
+    "Substation4.wav"
+  ],
+  "SubstationOff": [
+    "SubstationOff.wav"
+  ],
+  "SubstationOn": [
+    "SubstationOn.wav"
+  ],
+  "Tip": [
+    "Tip1.wav",
+    "TruckEngine.wav",
+    "Tip3.wav"
+  ],
+  "Track": [
+    "DirtTrack1.wav",
+    "DirtTrack2.wav",
+    "DirtTrack3.wav"
+  ],
+  "TrackBridge": [
+    "DirtTrack1.wav",
+    "DirtTrack2.wav",
+    "DirtTrack3.wav"
+  ],
+  "TransitBusStop": [
+    "TruckEngine.wav"
+  ],
+  "TransitBusTerminal": [
+    "TruckEngine.wav"
+  ],
+  "TransitElevated": [
+    "RailTrain1.wav"
+  ],
+  "TransitMetro": [
+    "RailTrain1.wav"
+  ],
+  "TransitRail": [
+    "RailTrain1.wav"
+  ],
+  "TransitTunnel": [
+    "RailTrain1.wav"
+  ],
+  "TransitViaduct": [
+    "RailTrain1.wav"
+  ],
+  "Tree": [
+    "Green1.wav",
+    "Green2.wav",
+    "Green3.wav",
+    "Green4.wav"
+  ],
+  "Tree2": [
+    "Green1.wav",
+    "Green2.wav",
+    "Green3.wav",
+    "Green4.wav"
+  ],
+  "Tree3": [
+    "Green1.wav",
+    "Green2.wav",
+    "Green3.wav",
+    "Green4.wav"
+  ],
+  "University": [
+    "University1.wav",
+    "University2.wav",
+    "University3.wav"
+  ],
+  "UniversityCampus": [
+    "University1.wav"
+  ],
+  "UtilitySolarFarm": [
+    "ElectricityNoise.wav"
+  ],
+  "Villa": [
+    "ResidentialMed1.wav"
+  ],
+  "WasteEnergy": [
+    "ElectricityNoise.wav"
+  ],
+  "Water": [
+    "Water1.wav",
+    "Seagulls.wav",
+    "Water3.wav",
+    "Water4.wav",
+    "Water5.wav"
+  ],
+  "Waterwell": [
+    "Water1.wav"
+  ],
+  "WindMill": [
+    "WindMill1.wav",
+    "WindMill2.wav",
+    "WindMill3.wav"
+  ],
+  "WindMillHTech": [
+    "ElectricityNoise.wav",
+    "WindMillHTech2.wav"
+  ],
+  "WindMillHTechG": [
+    "ElectricityNoise.wav",
+    "WindMillHTech2.wav"
+  ],
+  "WindMillHTechRG": [
+    "ElectricityNoise.wav",
+    "WindMillHTech2.wav"
+  ],
+  "WoodFarm": [
+    "Green1.wav"
+  ],
+  "office-art-deco": [
+    "MarketMed1.wav"
+  ],
+  "office-charcoal-bronze": [
+    "MarketMed1.wav"
+  ],
+  "office-cyan-glass": [
+    "MarketMed1.wav"
+  ],
+  "residential-ivory-blue": [
+    "ResidentialHigh1.wav"
+  ],
+  "residential-red-brick": [
+    "ResidentialHigh1.wav"
+  ],
+  "residential-sand-green": [
+    "ResidentialHigh1.wav"
+  ]
+}

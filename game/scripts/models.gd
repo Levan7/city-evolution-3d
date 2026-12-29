@@ -5,6 +5,8 @@ const STONE = 0xd5bb96
 const IVORY = 0xece0c4
 const OAK = 0x71422e
 const GLASS = 0x274655
+# Window pigment is separate from tinted equipment / vehicle / solar glass.
+const WINDOW = 0x1274655
 const SLATE = 0x64686c
 const TERRACOTTA = 0xbf5232
 const COPPER = 0x48837e
@@ -53,8 +55,10 @@ uniform sampler2D cloud_map : repeat_enable, filter_linear_mipmap;
 varying float up;
 varying vec3 wp;
 varying float powered;
+varying float house_seed;
 void vertex(){
 	powered = INSTANCE_CUSTOM.r;
+	house_seed = fract(sin(dot(MODEL_MATRIX[3].xz,vec2(12.9898,78.233)))*43758.5453);
 	up = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	wp = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	// Custom vertex weights are set only for rooted vegetation, including
@@ -193,8 +197,13 @@ void fragment(){
 		float twinkle=0.88+0.12*sin(TIME*2.7+wp.x*4.2+wp.z*3.1);
 		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.32+holiday_glow*2.65)*twinkle;
 		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
-	} else if(pigment.a>0.49 && pigment.a<0.59 && powered>0.5){
-		vec3 emission_linear=srgb_to_linear(vec3(1.,0.60,0.23))*smoothstep(0.22,0.92,dusk)*1.55;
+	} else if(pigment.a>0.49 && pigment.a<0.53){
+		// All inhabited-era buildings can use oil/candle light even before power.
+		// Powered windows are brighter; pane lighting is independent of camera,
+		// weather, point-light budget and the street lamp field.
+		float evening=smoothstep(0.18,0.83,dusk);
+		vec3 warm=mix(vec3(1.0,0.59,0.24),vec3(1.0,0.83,0.53),house_seed);
+		vec3 emission_linear=srgb_to_linear(warm)*evening*mix(0.82,1.65,clamp(powered,0.,1.));
 		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
 	}
 }
@@ -206,8 +215,9 @@ void fragment(){
 
 func paint(c:int) -> Color:
 	if not palette.has(c):
-		var col := Color.hex((c<<8)|255)
+		var col := Color.hex(((c & 0xffffff)<<8)|255)
 		if c in [0xff735d,0xffdc86,0x78e9b4,0x82c8ff,0xffb8d1]: col.a = 0.98
+		elif c == WINDOW: col.a = 0.51
 		elif c == GLASS: col.a = 0.55
 		elif c == 0x3c66a5: col.a = 0.12
 		elif c == 0xb0aa91: col.a = 0.205
@@ -351,7 +361,7 @@ func block(x:float,z:float,y:float,w:float,l:float,floors:int,step:float,wall:in
 			for j in count:
 				var cx:=width*((j+0.5)/count-0.5)
 				var size:=width/count*0.50
-				box(cx,front,base+step*0.22,size,0.012,step*0.55,GLASS)
+				box(cx,front,base+step*0.22,size,0.012,step*0.55,WINDOW)
 				box(cx,front+0.005,base+step*0.19,size+0.015,0.02,step*0.065,IVORY)
 				if floors<=4:
 					box(cx,front+0.008,base+step*0.22,0.008,0.008,step*0.55,STONE)
@@ -377,7 +387,7 @@ func tower(x:float,z:float,clock:bool):
 		var saved:=painting
 		painting=saved*Transform3D(Basis(Vector3.UP,i*PI/2),Vector3(x,0,z))
 		for j in [-1,1]:
-			box(j*0.04,0.097,h-0.34,0.033,0.012,0.13,GLASS)
+			box(j*0.04,0.097,h-0.34,0.033,0.012,0.13,WINDOW)
 		if clock:
 			painting=painting*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,h-0.078,0.097))
 			round_part(0,0,0,0.063,0.063,0.012,OAK,12)
@@ -411,10 +421,13 @@ func georgian_church():
 			box(0,end,0.098,0.148,0.076,0.182,TRIM)
 			box(0,end+0.041,0.098,0.105,0.01,0.153,OAK)
 			roof(0,end+0.01,0.284,0.20,0.129,0.066,TILE,0.65)
+			for j in [-1,1]:
+				box(j*0.118,end+0.006,0.167,0.038,0.014,0.12,TRIM)
+				box(j*0.118,end+0.015,0.18,0.021,0.006,0.097,WINDOW)
 		elif i!=2:
 			for j in [-1,0,1]:
 				box(j*0.078,end,0.167,0.047,0.018,0.154,TRIM)
-				box(j*0.078,end+0.011,0.184,0.024,0.007,0.13,GLASS)
+				box(j*0.078,end+0.011,0.184,0.024,0.007,0.13,WINDOW)
 		box(0,end+0.004,0.354,0.022,0.016,0.114,TRIM)
 		box(0,end+0.005,0.413,0.085,0.016,0.018,TRIM)
 		box(0.213,0.218,0.085,0.11,0.126,0.208,ASHLAR)
@@ -427,7 +440,7 @@ func georgian_church():
 	for i in 12:
 		painting=Transform3D(Basis(Vector3.UP,(i+0.5)*TAU/12),Vector3.ZERO)
 		box(0,0.156,0.605,0.048,0.013,0.18,TRIM)
-		box(0,0.165,0.62,0.026,0.008,0.15,GLASS)
+		box(0,0.165,0.62,0.026,0.008,0.15,WINDOW)
 		rod(Vector3(-0.042,0.814,0.159),Vector3(0,1.062,0),0.008,TRIM)
 	painting=Transform3D.IDENTITY
 	round_part(0,0,0.8,0.17,0.176,0.024,TRIM,12)
@@ -598,6 +611,7 @@ func classic_home(id:int):
 		cottage(0.14,0.29,0.23,0.21,id==36,0xc7b89b)
 		box(0.34,0.34,0.025,0.13,0.12,0.065,0x9c835a)
 		roof(0.34,0.34,0.09,0.15,0.13,0.046,SLATE)
+		box(0.34,0.403,0.043,0.046,0.008,0.033,WINDOW)
 	elif id==38:
 		for i in [-1,1]:
 			block(i*0.19,0.27,0.024,0.29,0.24,1,0.12,0xf0ddbf)
@@ -656,7 +670,7 @@ func housing(id:int):
 				for i in 5: box((i-2)*0.147,side*0.25,0.227,0.018,0.023,0.22,OAK)
 				for i in [-1,1]:
 					box(0.166*i,side*0.218,0.41,0.106,0.122,0.118,STONE)
-					box(0.166*i,side*0.28,0.448,0.059,0.01,0.069,GLASS)
+					box(0.166*i,side*0.28,0.448,0.059,0.01,0.069,WINDOW)
 					roof(0.166*i,side*0.21,0.53,0.152,0.17,0.081,SLATE,0.1)
 		if id==102:
 			for i in [-1,1]: round_part(i*0.096,0.316,0.043,0.016,0.016,0.223,IVORY)
@@ -697,14 +711,19 @@ func shed(x:float,z:float,y:float,w:float,l:float,h:float,wall:int,tiles:int):
 		for end in [-1,1]: box(x+w*0.493*end,z+l*0.493*side,y,0.012,0.012,h,OAK)
 		for j in 3:
 			box(x+(j-1)*w*0.24,z+side*l*0.5,y+0.009,0.006,0.005,h-0.009,0x745231)
-		box(x+side*w*0.5,z-0.023,y+0.039,0.008,0.046,0.044,0x503925)
-		box(x+side*(w*0.5+0.003),z-0.023,y+0.043,0.005,0.035,0.033,GLASS)
-		box(x+side*(w*0.5+0.006),z-0.023,y+0.042,0.004,0.005,0.036,STONE)
+		var pane_w:=minf(l*0.26,0.10)
+		var pane_h:=h*0.32
+		box(x+side*w*0.5,z-l*0.13,y+h*0.42,0.009,pane_w+0.012,pane_h+0.012,OAK)
+		box(x+side*(w*0.5+0.007),z-l*0.13,y+h*0.43,0.006,pane_w,pane_h,WINDOW)
+		box(x+side*(w*0.5+0.011),z-l*0.13,y+h*0.43,0.004,0.005,pane_h,STONE)
+		# Front and rear panes flank the front entrance.
+		for j in [-1,1]:
+			box(x+j*w*0.29,z+side*(l*0.5+0.006),y+h*0.43,w*0.15,0.008,pane_h,WINDOW)
 	box(x,z+l/2+0.003,y,0.057,0.012,h*0.83,0x392c21)
 	box(x,z+l/2+0.010,y,0.043,0.005,h*0.78,OAK)
 	box(x,z+l/2+0.015,y+0.003,0.066,0.031,0.008,0x928476)
 	var prev:=painting
-	painting=Transform3D(Basis(Vector3.UP,PI/2),Vector3(x,0,z))
+	painting=prev*Transform3D(Basis(Vector3.UP,PI/2),Vector3(x,0,z))
 	roof(0,0,y+h+0.006,l+0.04,w+0.036,h*0.54,tiles,1.0)
 	box(0,0,y+h*1.54+0.006,l+0.045,0.013,0.009,0x564638)
 	for side in [-1,1]:
@@ -902,7 +921,7 @@ func industry(id:int):
 			var z:float=-0.327+i*0.204
 			box(0,z,0.035,0.753,0.202,0.211,0xb16a4c if id==12 else IVORY)
 			roof(0,z,0.246,0.801,0.218,0.069,COPPER if id==72 else SLATE,1.0)
-			for side in [-1,1]:box(0.379*side,z,0.064,0.016,0.119,0.121,GLASS)
+			for side in [-1,1]:box(0.379*side,z,0.064,0.016,0.119,0.121,WINDOW)
 		if id==12:
 			round_part(-0.30,-0.327,0.30,0.061,0.04,0.278,0xb16c50)
 			box(0,0.29,0.042,0.59,0.123,0.11,OAK)
@@ -968,7 +987,7 @@ func district_site(id:int):
 			for x in [-0.25,0.25]:
 				block(x,0,0.035,0.322,0.627,3,0.123,0xb0d0ca)
 				box(x,0,0.42,0.349,0.648,0.039,SLATE)
-			box(0,0.05,0.23,0.218,0.13,0.112,GLASS)
+			box(0,0.05,0.23,0.218,0.13,0.112,WINDOW)
 			round_part(-0.25,-0.15,0.459,0.139,0.092,0.088,IVORY,12)
 			round_part(-0.25,-0.15,0.547,0.092,0.002,0.04,IVORY,12)
 			rod(Vector3(-0.25,0.55,-0.15),Vector3(-0.16,0.693,-0.093),0.048,SLATE)
@@ -1024,7 +1043,7 @@ func district_site(id:int):
 			for i in 3:
 				var x:=i*0.269-0.269
 				var h:=0.236 if i!=1 else 0.368
-				box(x,-0.033,0.034,0.261,0.636,h,GLASS)
+				box(x,-0.033,0.034,0.261,0.636,h,WINDOW)
 				roof(x,-0.033,h+0.034,0.289,0.718,0.087,0x6a858f,0.97)
 				for t in [-1,1]:box(x+t*0.11,0.296,0.034,0.023,0.027,h,IVORY)
 			box(0,0.371,0.219,0.766,0.187,0.037,STONE)
@@ -1040,14 +1059,14 @@ func district_site(id:int):
 				round_part(x,-0.269,0.035,0.163,0.163,0.291,IVORY,12)
 				round_part(x,-0.269,0.326,0.173,0.026,0.063,SLATE,12)
 			for x in [-0.154,0.154]:rod(Vector3(x,0.036,0.16),Vector3(0,0.48,0.16),0.042,SLATE)
-			box(-0.28,0.16,0.034,0.14,0.169,0.114,TERRACOTTA)
+			shed(-0.28,0.16,0.034,0.14,0.169,0.114,TERRACOTTA,SLATE)
 			box(0.3,0.16,0.034,0.103,0.107,0.047,SLATE)
 		100:
 			block(0,-0.065,0.036,0.634,0.521,1,0.275,0x543849)
 			roof(0,-0.06,0.328,0.68,0.573,0.122,SLATE)
 			for x in [-0.192,0.192]:
 				box(x,0.21,0.087,0.201,0.054,0.167,GOLD)
-				box(x,0.24,0.102,0.176,0.014,0.137,GLASS)
+				box(x,0.24,0.102,0.176,0.014,0.137,WINDOW)
 			box(0,0.269,0.267,0.669,0.171,0.032,GOLD)
 			round_part(0,0,0.438,0.005,0.113,0.112,0x42b5c8)
 			round_part(0,0,0.55,0.113,0.063,0.054,0xace2e4)
@@ -1084,7 +1103,7 @@ func business(id:int,variant:=0):
 			for k in 4:box(0.054,0.012,0.137+k*0.089,0.088,0.013,0.012,OAK)
 		painting=Transform3D.IDENTITY
 	elif id==31:
-		round_part(0,0,0.034,0.424,0.457,0.244,GLASS,16)
+		round_part(0,0,0.034,0.424,0.457,0.244,WINDOW,16)
 		round_part(0,0,0.278,0.479,0.226,0.129,IVORY,16)
 		round_part(0,0,0.407,0.226,0.149,0.048,COPPER,16)
 		for i in 16:box(cos(i*PI/8)*0.439,sin(i*PI/8)*0.439,0.036,0.031,0.031,0.245,IVORY)
@@ -1103,7 +1122,7 @@ func business(id:int,variant:=0):
 			for j in 6:box(x,0.058+j*0.048,0.048,0.092,0.023,0.003,IVORY)
 		shed(-0.115,-0.207,0.035,0.59,0.291,0.142,GLASS,IVORY)
 		round_part(0.309,-0.215,0.034,0.064,0.047,0.304,STONE)
-		round_part(0.309,-0.215,0.338,0.087,0.115,0.083,GLASS)
+		round_part(0.309,-0.215,0.338,0.087,0.115,0.083,WINDOW)
 		round_part(0.309,-0.215,0.421,0.119,0.1,0.023,IVORY)
 	elif id==70:
 		box(0,0,0.034,0.942,0.63,0.032,HEDGE)
@@ -1222,7 +1241,7 @@ func business(id:int,variant:=0):
 		box(0,0,0.034,0.94,0.90,0.013,0x9f8a62)
 		block(0,-0.22,0.049,0.43,0.34,1,0.22,0xc9b196)
 		roof(0,-0.22,0.28,0.49,0.39,0.13,COPPER)
-		box(0,-0.035,0.05,0.14,0.02,0.20,GLASS)
+		box(0,-0.035,0.05,0.14,0.02,0.20,WINDOW)
 		for side in [-1,1]:
 			roof(side*0.32,-0.01,0.25,0.29,0.41,0.095,COPPER)
 			for z in [-0.18,0.15]:
