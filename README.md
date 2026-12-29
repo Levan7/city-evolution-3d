@@ -14,10 +14,10 @@ City Evolution 3D is the Godot-powered edition of [City Evolution](https://githu
 
 | Platform | Package |
 | --- | --- |
-| Linux x86-64 | [AppImage build](https://github.com/Levan7/city-evolution-3d/actions/runs/52568012442/artifacts/18164029911) |
-| Windows x86-64 | [Portable ZIP build](https://github.com/Levan7/city-evolution-3d/actions/runs/52568012442/artifacts/18164947150) |
+| Linux x86-64 | [AppImage build](https://github.com/Levan7/city-evolution-3d/releases/download/v0.40.0-godot3d.10.2/CityEvolution-40-Godot3D-Alpha10.2-Linux-AppImage.zip) |
+| Windows x86-64 | [Portable ZIP build](https://github.com/Levan7/city-evolution-3d/releases/download/v0.40.0-godot3d.10.2/CityEvolution-40-Godot3D-Alpha10.2-Windows.zip) |
 
-See [Releases](https://github.com/Levan7/city-evolution-3d/releases) for published packages and release history, or the [successful Alpha 10.2 Actions run](https://github.com/Levan7/city-evolution-3d/actions/runs/52568012442) for the CI artifacts and diagnostics. GitHub may require sign-in to download Actions artifacts.
+See [Releases](https://github.com/Levan7/city-evolution-3d/releases) for published packages and release history, or the [successful Alpha 10.2 Actions run](https://github.com/Levan7/city-evolution-3d/actions/runs/52568012442) for the CI artifacts and diagnostics. Both desktop ZIPs are attached directly to the prerelease, and their SHA-256 digests match the CI artifacts.
 
 This is an **alpha / prerelease** edition. OpenGL is the reference renderer; experimental Vulkan may differ in appearance or performance. Keep a backup of your city saves.
 
