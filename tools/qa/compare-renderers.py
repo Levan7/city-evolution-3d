@@ -11,7 +11,7 @@ import json
 import numpy as np
 from PIL import Image
 
-SCENES = ("winter-wide", "winter-close", "winter-flight", "clear", "storm", "night")
+SCENES = ("winter-wide", "winter-close", "winter-flight", "snow-clear", "dusk", "clear", "storm", "night", "night-wide")
 
 def load(prefix, scene):
     image = Image.open(f"{prefix}-{scene}.png").convert("RGB")
@@ -46,7 +46,7 @@ def main():
     a.output.write_text(json.dumps(results,indent=2)+"\n")
     if not all(r["within_review_thresholds"] for r in results.values()):
         raise SystemExit("Vulkan appearance needs further calibration; review paired screenshots.")
-    print("All six scenes within rough review thresholds; human visual comparison still required.")
+    print("All scenes within rough review thresholds; human visual comparison still required.")
 
 if __name__=="__main__":
     main()

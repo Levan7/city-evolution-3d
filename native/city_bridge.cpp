@@ -64,6 +64,7 @@ class CityEvolutionEngine : public RefCounted {
     static inline std::map<const ResourceGroup*, int> resource_ids;
     static inline std::map<std::string, int> extra_art;
     std::unique_ptr<World> world;
+    bool season_running = true;
     unsigned long animation_ms = 0;
 
     struct StreetActor {
@@ -545,7 +546,9 @@ public:
             const auto now=std::time(nullptr);
             if(const auto* local=std::localtime(&now))
                 world->evolution.setHolidaySnow(CityEvolution::holiday(local->tm_mon+1,local->tm_mday));
-            world->evolution.advance(elapsed);
+            // As in Preview 40, elapsed play time drives the visual seasons.
+            // Keep the separate pedestrian and construction animation clock.
+            world->evolution.advance(season_running ? milliseconds : 0);
             animation_ms += elapsed;
             world->do_animate(animation_ms);
             advance_streets(elapsed);
@@ -678,6 +681,9 @@ public:
         d["recovered_funds"] = -1LL * world->stats.income.recovered_funds.acc;
         d["tax_referendum"] = e.taxReferendum;
         d["quick_seasons"] = e.quickSeasons;
+        d["season_choice"] = e.quickSeasons ? 4 : e.seasonChoice;
+        d["display_season"] = e.displaySeason();
+        d["season_clock"] = e.seasonClock;
         d["powered_homes"] = e.poweredHomes;
         d["homes"] = e.homes;
         d["businesses"] = e.operatingBusinesses;
@@ -1296,6 +1302,12 @@ public:
         else if (key == "bank_rate") c.bankRate=std::clamp(value,1,25);
         else if (key == "flu") { world->flu.enabled=value!=0; if(!world->flu.enabled) world->flu.clear(); }
         else if (key == "tax_referendum") { if(e.incomeTaxLimit<CityEvolution::MaxTaxLimit) e.taxReferendum=value!=0; }
+        else if (key == "season_running") season_running = value != 0;
+        else if (key == "season_choice" && value >= -1 && value <= 4) {
+            if (value == 4 && !e.quickSeasons) e.quickSeasonClock = 0;
+            e.quickSeasons = value == 4;
+            e.seasonChoice = value == 4 ? -1 : value;
+        }
         else if (key == "quick_seasons") { e.quickSeasons=value!=0; if(e.quickSeasons) e.quickSeasonClock=e.season*120000; }
         else if (key == "auto_tax") {
             c.autoTax = value != 0;

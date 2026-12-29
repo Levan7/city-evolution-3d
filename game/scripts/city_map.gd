@@ -34,6 +34,7 @@ var atmosphere_storm:=0.0
 var storm_fx:=preload("res://scripts/storm_fx.gd").new()
 var atmosphere_initialized:=false
 var renderer_device:=RendererStyle.is_rendering_device()
+var lighting_trial:=OS.get_environment("CE_VULKAN_CALIBRATION")=="1"
 var previous_view_ms:=-1
 var flight_projection:=Camera3D.PROJECTION_ORTHOGONAL
 var flight_distance:=19.0
@@ -547,7 +548,9 @@ func advance_atmosphere(delta:float,immediate:=false):
 	var day_color:=Color("#fff8ed").lerp(Color("#e8eef1"),atmosphere_weather*0.45)
 	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
 	env.ambient_light_energy=lerpf(0.48-0.03*atmosphere_snow-0.08*atmosphere_storm,0.20,night)
-	sun.light_energy=RendererStyle.directional_energy(sun.light_energy,env.ambient_light_energy,night,sun.shadow_enabled,renderer_device)
+	sun.light_energy=RendererStyle.directional_energy(sun.light_energy,env.ambient_light_energy,night,sun.shadow_enabled,renderer_device,lighting_trial)
+	if renderer_device and lighting_trial:
+		env.ambient_light_energy=RendererStyle.trial_ambient(env.ambient_light_energy,night)
 	env.ambient_light_color=Color("#edf3f4").lerp(Color("#e3ecf0"),atmosphere_weather*0.35).lerp(Color("#96afd8"),night)
 	env.background_color=Color("#9dbbd0").lerp(Color("#b8cbd1"),atmosphere_weather*0.62).lerp(Color("#202d48"),night)
 	sun.rotation_degrees=Vector3(-52+24*dusk_amount,-34,0)

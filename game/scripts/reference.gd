@@ -14,6 +14,7 @@ func _ready():
 	shader.code="""
 shader_type canvas_item;
 uniform float snow=0.;
+uniform int visual_season=2;
 uniform float dusk=0.;
 varying float category;
 void vertex(){
@@ -25,6 +26,12 @@ void fragment(){
 	float light=dot(rgb,vec3(0.3,0.6,0.1));
 	float green=smoothstep(-4.,12.,rgb.g-rgb.r)*smoothstep(0.,18.,rgb.g-rgb.b);
 	float patch=0.5+0.25*sin(UV.x*33.0+sin(UV.y*19.0))+0.25*cos(UV.y*27.0);
+	if(category<0.25){
+		float strength=green*(category<0.15 ? 0.45 : 0.85);
+		if(visual_season==3) c.rgb=mix(c.rgb,vec3(1.45,0.79+0.35*patch,0.25)*(light/255.),strength);
+		if(visual_season==1) c.rgb+=vec3(0.06,0.13,0.02)*strength;
+		if(visual_season==0) c.rgb=mix(c.rgb,vec3(0.91,1.03,0.99)*(light/255.),strength);
+	}
 	float amount=0.0;
 	if(category<0.15) amount=150.0+70.0*patch;
 	else if(category<0.25) amount=green*(35.0+0.38*light+max(0.,UV.y-0.65)*320.);
@@ -65,6 +72,7 @@ func _process(_delta):
 	if world.fly or absf(world.yaw-PI/4)>0.0001 or absf(world.pitch-PI/6)>0.0001 or world.camera.projection!=Camera3D.PROJECTION_ORTHOGONAL or world.distance>28.1:
 		hide()
 		return
+	material.set_shader_parameter("visual_season",world.models.mat.get_shader_parameter("visual_season"))
 	material.set_shader_parameter("snow",world.snow)
 	material.set_shader_parameter("dusk",world.darkness)
 	queue_redraw()

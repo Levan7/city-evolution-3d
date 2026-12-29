@@ -19,6 +19,11 @@ func run():
 				assert(adjusted>=s-0.00001 and adjusted<=1.88)
 				if night==1.0:assert(is_equal_approx(adjusted,s))
 	assert(Style.directional_energy(0.472,0.45,0,true,true)>0.944)
+	assert(Style.directional_energy(0.5,0.45,0.0,true,false,true)==0.5)
+	assert(is_equal_approx(Style.directional_energy(0.5,0.45,0.0,true,true,true),2.0))
+	assert(is_equal_approx(Style.directional_energy(0.5,0.45,1.0,true,true,true),0.5))
+	assert(is_equal_approx(Style.trial_ambient(0.45,0.0),0.36))
+	assert(is_equal_approx(Style.trial_ambient(0.45,1.0),0.45))
 	assert(Settings.normalize("forward_plus")==Settings.OPENGL)
 	assert(Settings.normalize("mobile")==Settings.VULKAN)
 	var args:=Settings.launch_args(Settings.VULKAN,"12-34",true,false,"","wayland")
@@ -71,6 +76,7 @@ func run():
 		g.set_process(false)
 		m.darkness=0.0
 		m.festive=true
+		m.models.mat.set_shader_parameter("visual_season",0)
 		m.weather=4
 		m.snow=1.0
 		m.distance=55.0
@@ -89,12 +95,26 @@ func run():
 		m.advance_atmosphere(0,true)
 		await capture("winter-flight")
 		m.toggle_fly()
+		m.weather=0
+		m.advance_atmosphere(0,true)
+		m.update_view()
+		await capture("snow-clear")
+		m.darkness=0.55
+		m.advance_atmosphere(0,true)
+		await capture("dusk")
+		m.darkness=0
+		m.models.mat.set_shader_parameter("visual_season",2)
 		m.snow=0
 		m.weather=0
 		m.festive=false
 		m.advance_atmosphere(0,true)
 		m.update_view()
 		await capture("clear")
+		if actual=="gl_compatibility":
+			for season in [1,3]:
+				m.models.mat.set_shader_parameter("visual_season",season)
+				await capture("spring" if season==1 else "autumn")
+			m.models.mat.set_shader_parameter("visual_season",2)
 		m.weather=3
 		m.advance_atmosphere(0,true)
 		m.update_view()

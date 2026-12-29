@@ -62,6 +62,9 @@
   "ComputerFactory": [
     "IndustryLight1.wav"
   ],
+  "ConcertHall": [
+    "SportsCroud1.wav"
+  ],
   "ConventionCenter": [
     "MarketMed1.wav"
   ],
@@ -124,6 +127,9 @@
   ],
   "GoldMine": [
     "CoalMine1.wav"
+  ],
+  "GolfCourse": [
+    "MarketMed1.wav"
   ],
   "GothicCityHall": [
     "MarketMed1.wav"
@@ -380,6 +386,9 @@
     "Shanty3.wav",
     "Shanty4.wav",
     "Shanty5.wav"
+  ],
+  "SkiResort": [
+    "MarketMed1.wav"
   ],
   "SparklingCellar": [
     "IndustryLight1.wav"

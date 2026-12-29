@@ -10,7 +10,14 @@ const REFERENCE_COSINE:=0.78
 static func is_rendering_device()->bool:
 	return RenderingServer.get_current_rendering_method() in ["mobile","forward_plus"]
 
-static func directional_energy(sun:float,ambient:float,darkness:float,shadows:bool,rd:bool)->float:
+# Optional daylight experiment from the supplied snowy, clear daylight sample.
+# Fade back to the authored night energy. Never amplify the OpenGL reference.
+static func trial_ambient(ambient:float,darkness:float)->float:
+	return lerpf(ambient*0.80,ambient,smoothstep(0.35,0.90,darkness))
+
+static func directional_energy(sun:float,ambient:float,darkness:float,shadows:bool,rd:bool,trial:=false)->float:
+	if rd and trial:
+		return lerpf(sun*4.0,sun,smoothstep(0.35,0.90,darkness))
 	if not rd or not shadows:
 		return sun
 	# Approximate two display-space light passes by composing their intensities

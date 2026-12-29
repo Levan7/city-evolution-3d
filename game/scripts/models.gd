@@ -34,6 +34,7 @@ func _init():
 shader_type spatial;
 render_mode cull_disabled, specular_schlick_ggx;
 uniform float snow = 0.0;
+uniform int visual_season = 2;
 // Raw authored pigments and detail textures. Output conversion is kept
 // separate from all masks, so texture decoding cannot change snow coverage.
 uniform sampler2D grass_texture : repeat_enable, filter_linear_mipmap;
@@ -127,6 +128,11 @@ void fragment(){
 	float snow_patch=smoothstep(0.23,0.68,drift+snow*0.14);
 	float frost_grain=(grain-0.45)*0.13;
 	vec3 fresh=vec3(0.81,0.85,0.85)+frost_grain;
+	if(ground){
+		if(visual_season==1) tint=mix(tint,vec3(0.55,0.76,0.34),0.29);
+		if(visual_season==3) tint=mix(tint,vec3(0.73,0.53,0.22),0.46);
+		if(visual_season==0) tint=mix(tint,vec3(0.55,0.61,0.51),0.54);
+	}
 	if(ground || bare) {
 		// At deep winter, both empty-terrain kinds share one frosted ground
 		// palette and mask. No mismatched bright/dark tile chessboard.
@@ -140,6 +146,15 @@ void fragment(){
 		// Undersides remain deep green; light and shadow define snowy crowns.
 		float cap=pigment.a>0.17 ? smoothstep(0.13,0.65,up) : smoothstep(0.22,0.78,up);
 		vec3 leaf_green=pigment.rgb*mix(0.88,1.13,leaf);
+		// Keep the conifers evergreen and vary deciduous crowns per parcel.
+		if(pigment.a<0.17){
+			if(visual_season==1) leaf_green+=vec3(0.09,0.16,0.025);
+			if(visual_season==3){
+				vec3 autumn=mix(vec3(0.75,0.24,0.08),vec3(0.94,0.69,0.16),house_seed);
+				leaf_green=mix(leaf_green,autumn*(0.57+0.68*leaf_green.g),0.88);
+			}
+			if(visual_season==0) leaf_green=mix(leaf_green,vec3(0.35,0.41,0.38),0.46);
+		}
 		float crown=winter*cap*(0.54+0.42*canopy_patch);
 		tint=mix(leaf_green,vec3(0.82,0.87,0.87)+(leaf-0.5)*0.09,crown);
 	} else if(roof) {
@@ -1730,6 +1745,72 @@ func water_tile() -> ArrayMesh:
 	cache[key]=mesh
 	return mesh
 
+# Preview 40 attractions. Dimensions are normalized to a single parcel.
+func tourism(id:int):
+	box(0,0,0,0.99,0.99,0.018,PATH)
+	if id==111:
+		# Alpine lodge, ski run and paired lift cables.
+		box(0,0,0.018,0.96,0.96,0.01,0xd3e3e9)
+		for i in 9:
+			var z:float=-0.406+i*0.09
+			var y:float=0.035+(8-i)*0.045
+			box(-0.12,z,0.028,0.53,0.091,y-0.028,0x829795)
+			painting=Transform3D(Basis(Vector3.RIGHT,atan(0.5)),Vector3(-0.12,y,z))
+			box(0,0,0,0.55,0.105,0.032,0xf0f7fa)
+			painting=Transform3D.IDENTITY
+			if i%2==0:
+				box(-0.32,z,y+0.03,0.009,0.009,0.058,OAK)
+				box(-0.29,z,y+0.065,0.06,0.008,0.025,TERRACOTTA)
+		for z:float in [-0.38,0.0,0.38]:
+			var y:=0.40-z*0.5
+			box(0.17,z,0.03,0.023,0.023,y-0.03,SLATE)
+			box(0.17,z,y,0.17,0.016,0.016,SLATE)
+		for x:float in [0.10,0.24]:
+			rod(Vector3(x,0.595,-0.38),Vector3(x,0.215,0.38),0.006,GLASS)
+			for i in 3:
+				var z:float=-0.31+i*0.23+(0.09 if x>0.2 else 0.0)
+				var y:=0.40-z*0.5
+				box(x,z,y-0.056,0.007,0.007,0.061,GLASS)
+				box(x,z,y-0.095,0.068,0.052,0.049,TERRACOTTA)
+				box(x,z,y-0.084,0.07,0.054,0.027,GLASS)
+		block(0.337,0.22,0.03,0.245,0.31,2,0.088,OAK,true)
+		roof(0.337,0.22,0.206,0.29,0.355,0.13,TERRACOTTA,0.76)
+		for z:float in [-0.39,-0.19,0.02]:
+			for x:float in [-0.44,0.395]:
+				round_part(x,z,0.025,0.062,0.004,0.19,0x33542e)
+	elif id==112:
+		# A striped fairway, water hazard, sand traps and a raised green.
+		for i in 12:
+			box(-0.44+0.08*i,0,0.018,0.08,0.96,0.016,0x709939 if i%2 else 0x85a352)
+		for pos:Vector2 in [Vector2(-0.30,0.24),Vector2(-0.23,0.30),Vector2(-0.19,0.21)]:
+			round_part(pos.x,pos.y,0.034,0.113,0.11,0.006,0x388e9f,16)
+		for pos:Vector2 in [Vector2(-0.27,-0.10),Vector2(0.10,-0.31),Vector2(0.32,0.0)]:
+			round_part(pos.x,pos.y,0.034,0.088,0.079,0.007,0xe4cd8f,12)
+		round_part(-0.13,-0.22,0.034,0.163,0.145,0.012,0x99c858,16)
+		round_part(-0.13,-0.22,0.046,0.016,0.016,0.002,GLASS)
+		box(-0.13,-0.22,0.046,0.009,0.009,0.21,IVORY)
+		box(-0.075,-0.22,0.208,0.11,0.009,0.048,0xd63928)
+		block(0.264,0.283,0.034,0.304,0.22,1,0.123,IVORY)
+		roof(0.264,0.283,0.157,0.361,0.272,0.089,COPPER)
+		for x in [-0.39,0.38]:
+			for z in [-0.37,-0.19]:tree(x,z,0.174,0)
+	else:
+		# Copper auditorium with a glass foyer and brass organ-pipe facade.
+		box(0,0,0.018,0.94,0.92,0.024,STONE)
+		round_part(0,-0.10,0.042,0.366,0.383,0.31,0x97483a,16)
+		round_part(0,-0.10,0.352,0.395,0.285,0.105,COPPER,16)
+		round_part(0,-0.10,0.457,0.285,0.146,0.044,SLATE,16)
+		round_part(0,-0.10,0.501,0.146,0.137,0.02,GOLD,16)
+		block(0,0.247,0.042,0.754,0.21,1,0.169,GLASS)
+		box(0,0.252,0.211,0.84,0.30,0.028,COPPER)
+		for i in 15:
+			var x:float=(i-7)*0.05
+			round_part(x,0.23,0.239,0.017,0.017,0.084+0.175*absf(sin(i*PI/7)),GOLD)
+		for i in 3:
+			box(0,0.45-i*0.04,0.042,0.41,0.04,0.013*(i+1),IVORY)
+		for x in [-0.39,0.39]:
+			round_part(x,0.367,0.042,0.016,0.016,0.17,GOLD)
+
 func get_mesh(id:int,variant:=0) -> ArrayMesh:
 	if id==21:return water_tile()
 	var key:=Vector2i(id,variant)
@@ -1760,6 +1841,7 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 		housing(id)
 	elif id in [62,107,108,109,110,207]:
 		landmark(id)
+	elif id in [111,112,113]:tourism(id)
 	elif id==80:
 		box(0,0,0,1,1,0.02,0x8e965b)
 		for x in [-0.345,-0.115,0.115,0.345]:

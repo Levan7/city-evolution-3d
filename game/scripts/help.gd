@@ -57,10 +57,14 @@ func _render(topic: String) -> String:
 		match parser.get_node_type():
 			XMLParser.NODE_ELEMENT:
 				match parser.get_node_name():
-					"p", "li":
+					"p", "li", "title":
 						element = parser.get_node_name()
-						style = parser.get_named_attribute_value_safe("style")
+						style = "htitle" if element=="title" else parser.get_named_attribute_value_safe("style")
 						text = ""
+					"img":
+						var src:=parser.get_named_attribute_value_safe("src")
+						if src.begins_with("images/tiles/") and ResourceLoader.exists("res://assets/"+src):
+							result+="[img=128]res://assets/"+src+"[/img]\n"
 					"a":
 						var target := parser.get_named_attribute_value_safe("href")
 						link = not element.is_empty() and FileAccess.file_exists(HELP_DIR + target + ".xml")
@@ -81,7 +85,7 @@ func _render(topic: String) -> String:
 					"b":
 						if not element.is_empty():
 							text += "[/b]"
-					"p", "li":
+					"p", "li", "title":
 						result += _format(element, style, text.strip_edges())
 						element = ""
 	return result

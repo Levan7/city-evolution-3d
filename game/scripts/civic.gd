@@ -142,9 +142,20 @@ func hall(tab:=0):
 			pair("Basic services: "+toggle(s.mayor_services),"Parks: "+toggle(s.mayor_parks),525,change.bind("mayor_services",int(not s.mayor_services),refresh),change.bind("mayor_parks",int(not s.mayor_parks),refresh))
 		4:
 			label("Spiritual wellbeing: %d%% homes | %d churches open. Sunlight for solar: %d%%."%[s.spiritual,s.churches,s.solar],12,205,776,45,18,Color.WHITE,true)
-			pair("Seasons: quick (2 min each)" if s.quick_seasons else "Seasons: city calendar","Weather: "+("Holiday snow" if s.holiday else ("Snow" if s.weather_mode==5 else ("Clear" if s.weather_mode==1 else "Automatic"))),274,change.bind("quick_seasons",int(not s.quick_seasons),refresh),func():if not s.holiday:change("weather",5 if s.weather_mode==0 else (1 if s.weather_mode==5 else 0),refresh))
-			button("Sky: "+["Cycle","Permanent day","Permanent night"][s.sky_mode],46,343,260,36,change.bind("sky",(int(s.sky_mode)+1)%3,refresh))
-			button("People visible - hide" if s.pedestrians else "People hidden - show",434,343,320,36,change.bind("pedestrians",int(not s.pedestrians),refresh))
+			var seasons:=["Winter","Spring","Summer","Autumn"]
+			var mode:="Quick · 2 min" if s.quick_seasons else ("Auto · %d h"%[1 if s.season_clock<14400000 else 2] if s.season_choice==-1 else "Fixed")
+			var description:String="Scenery · "+seasons[s.display_season]+"   |   "+mode
+			if s.holiday:description="Holiday winter through Jan 15   |   Select scenery for after the event"
+			label(description,12,239,776,30,17,GOLD)
+			var names:=["Auto","Spring","Summer","Autumn","Winter","Quick"]
+			for i in names.size():
+				var value:int=[-1,1,2,3,0,4][i]
+				button(names[i],12+i*130,273,126,36,change.bind("season_choice",value,refresh),s.season_choice==value)
+			label("Crops and peak tourism follow the city calendar ("+s.season+").",12,311,776,28,16,FAINT)
+			button("Sky: "+["Cycle","Permanent day","Permanent night"][s.sky_mode],12,350,241,36,change.bind("sky",(int(s.sky_mode)+1)%3,refresh))
+			var forecast:="Holiday snow" if s.holiday else ("Snow" if s.weather_mode==5 else ("Clear" if s.weather_mode==1 else "Automatic"))
+			button("Weather: "+forecast,258,350,268,36,change.bind("weather",5 if s.weather_mode==0 else (1 if s.weather_mode==5 else 0),refresh)).disabled=s.holiday
+			button("People visible - hide" if s.pedestrians else "People hidden - show",531,350,257,36,change.bind("pedestrians",int(not s.pedestrians),refresh))
 			label("%s. Visitor demand %d. Grid trade %d¢ per unit."%[["No regional alert","Heat wave","River flooding","Grid outage"][clampi(s.regional_event,0,3)],s.visitor_demand,s.grid_trade],12,414,776,44,17,Color.WHITE,true)
 			label(s.goal_status,12,478,776,45,17,Color.WHITE,true)
 			button("Property and redevelopment",240,550,320,36,game._open_property)
