@@ -14,6 +14,9 @@ func press(panel:Control,caption:String):
 func run():
 	var g=load("res://main.tscn").instantiate()
 	root.add_child(g)
+	# The screenshot runner uses a dummy audio driver. Disable playback before
+	# deferred startup so music and inspection sounds cannot outlive this scene.
+	g.audio_available=false
 	await process_frame
 	await g._start_city("Test","Error",g.engine.new_city.bind(4,50,false,false,452,0))
 	g._set_speed(0)
@@ -98,6 +101,7 @@ func run():
 	click.pressed=true
 	g._unhandled_input(click)
 	assert(not g.location_marker.visible)
+	assert(g.startup_audio.is_empty() and not g.music.playing and not g.sound.playing and not g.rain.playing)
 	print("PASS Preview 40 tourism venues, City Outlook, saved seasons and linked locations")
 	g.queue_free()
 	await process_frame
