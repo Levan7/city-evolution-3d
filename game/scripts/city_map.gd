@@ -338,10 +338,10 @@ func clear_chunks():
 	chunks.clear()
 	pick_boxes.clear()
 
-func batch(groups:Dictionary,id:int,v:int,pos:Vector3,span:float,powered:=false,shore:=0):
+func batch(groups:Dictionary,id:int,v:int,pos:Vector3,span:float,powered:=false,shore:=0,vacant:=false):
 	var key:=Vector2i(id,v)
 	if not groups.has(key): groups[key]=[]
-	groups[key].append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*span),pos),powered,shore])
+	groups[key].append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*span),pos),powered,shore,vacant])
 
 func refresh_chunk(key:Vector2i):
 	var data:PackedInt32Array=engine.scene_cells(Rect2i(key*CHUNK,Vector2i.ONE*CHUNK))
@@ -383,7 +383,7 @@ func refresh_chunk(key:Vector2i):
 			continue
 		pos+=Vector3(1,0,1)*(span-1)*0.5
 		if id not in [24,49,78]:
-			batch(groups,id,mask+5*style if id==75 else (mask if id in [16,17,23,25,79] else (style%3 if id in [14,5] else 0)),pos,span,bool(flags&1))
+			batch(groups,id,mask+5*style if id==75 else (mask if id in [16,17,23,25,79] else (style%3 if id in [14,5] else 0)),pos,span,bool(flags&1),0,bool(flags&16384))
 		if flags&16: batch(groups,34,0,pos+Vector3.UP*span*0.32,span*0.8)
 		if span>1:
 			var bounds:=models.get_mesh(id,mask if id in [23,25] else 0).get_aabb()
@@ -400,7 +400,7 @@ func refresh_chunk(key:Vector2i):
 		for i in rows.size():
 			mm.set_instance_transform(i,rows[i][0])
 			mm.set_instance_color(i,Color.WHITE)
-			mm.set_instance_custom_data(i,Color(float(rows[i][1]),float(rows[i][2])/15.0 if kind.x==21 else 0.0,0,1))
+			mm.set_instance_custom_data(i,Color(float(rows[i][1]),float(rows[i][2])/15.0 if kind.x==21 else 0.0,float(rows[i][3]),1))
 		var mi:=MultiMeshInstance3D.new()
 		mi.multimesh=mm
 		if kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -748,7 +748,7 @@ func _update_power_badges(region:Rect2i):
 		for chunk in chunks.values():
 			var d:PackedInt32Array=chunk.data
 			for i in range(0,d.size(),7):
-				if not ((d[i+5]&8192) or ((d[i+5]&4096) and not (d[i+5]&1))):continue
+				if not (d[i+5]&8192):continue
 				if not region.has_point(Vector2i(d[i],d[i+1])):continue
 				if count==power_badges.size():
 					var badge:=Sprite3D.new()

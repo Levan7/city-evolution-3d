@@ -1946,6 +1946,8 @@ func _refresh_inspector() -> void:
 	if data.id==6:
 		inspector.add_child(UI.button("Trade",_open_market_trade.bind(Vector2i(data.anchor))))
 	if data.has("residents"):
+		if data.powered:_wrapped(inspector,"Electricity: supplied today",235,UI.TEXT)
+		_wrapped(inspector,"Power stored: %d · daily need: %d"%[data.power_stock,data.power_needed],235,UI.MUTED)
 		inspector.add_child(UI.label("Property value  $"+_comma(data.get("property",0))+"/tile",14))
 	if data.id == 17:
 		if data.port_labor<data.port_labor_needed:

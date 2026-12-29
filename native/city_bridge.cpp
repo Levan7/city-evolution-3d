@@ -784,6 +784,8 @@ public:
             d["residents"] = home->local_population;
             d["capacity"] = home->max_population;
             d["powered"] = home->hasElectricity();
+            d["power_stock"] = home->commodityCount[STUFF_LOVOLT];
+            d["power_needed"] = home->powerNeeded();
         }
         Array stock;
         if (c) for (int k = STUFF_INIT; k < STUFF_COUNT; ++k) {
@@ -837,10 +839,13 @@ public:
             for(const auto& line:prod.lines) b.append(gd(line));
             d["inventory_lines"]=a;
             d["production_lines"]=b;
-            if(home && home->local_population>0) {
-                if(!(home->flags&FLAG_FED)) notes.append("Food shortage");
-                if(!(home->flags&FLAG_EMPLOYED)) notes.append("Residents need jobs");
+            if(home) {
+                // Power status is independent of occupancy, including newly built homes.
                 if(!home->hasElectricity()) notes.append("No electricity delivered");
+                if(home->local_population>0) {
+                    if(!(home->flags&FLAG_FED)) notes.append("Food shortage");
+                    if(!(home->flags&FLAG_EMPLOYED)) notes.append("Residents need jobs");
+                }
             }
             for(int k=STUFF_INIT;k<STUFF_COUNT && notes.size()<3;k++) {
                 int need=(c->commodityMaxCons[k]+99)/100, out=(c->commodityMaxProd[k]+99)/100;
@@ -919,7 +924,11 @@ public:
                 if(auto* home=dynamic_cast<const Residence*>(c)) {
                     if(kind!=GROUP_USED && home->housingForm) kind=home->housingAppearance().group;
                     flags=home->hasElectricity();
-                    if(c->point==p && home->local_population>0) flags|=4096; // seasonal children; visual-only
+                    if(c->point==p) {
+                        if(home->local_population>0) flags|=4096; // occupied: seasonal children
+                        else flags|=16384; // vacant: no lit residential windows
+                        if(!home->hasElectricity()) flags|=8192; // warning independent of occupancy
+                    }
                 } else flags=c->commodityCount[STUFF_LOVOLT]>0;
                 if(c->point==p) {
                     if(!dynamic_cast<const Residence*>(c) && c->missingElectricity()) flags|=8192; // same warning rule as the 2D edition

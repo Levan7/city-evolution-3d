@@ -157,7 +157,7 @@ jobs:
           curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool.AppImage"
           curl --fail --location --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$RUNNER_TEMP/runtime-x86_64"
           chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
-          image="linux-release/CityEvolution-40-Godot3D-Alpha10.1-Linux-x86_64.AppImage"
+          image="linux-release/CityEvolution-40-Godot3D-Alpha10.2-Linux-x86_64.AppImage"
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool.AppImage" --no-appstream --runtime-file "$RUNNER_TEMP/runtime-x86_64" "$RUNNER_TEMP/CityEvolution3D.AppDir" "$image"
           chmod +x "$image"
           test -s "$image"
@@ -173,7 +173,7 @@ jobs:
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-40-Godot3D-Alpha10.1-Linux-AppImage
+          name: CityEvolution-40-Godot3D-Alpha10.2-Linux-AppImage
           path: linux-release/
           if-no-files-found: error
 
@@ -261,7 +261,7 @@ jobs:
           if ($proc.ExitCode -ne 0 -or !(Select-String $log -Pattern 'Title ready') -or (Select-String $log -Pattern 'SCRIPT ERROR|^ERROR:')) { throw 'Exported EXE startup failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-40-Godot3D-Alpha10.1-Windows
+          name: CityEvolution-40-Godot3D-Alpha10.2-Windows
           path: windows-release/
       - name: Upload Windows diagnostics
         if: always()

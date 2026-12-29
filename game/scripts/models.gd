@@ -60,9 +60,11 @@ uniform sampler2D cloud_map : repeat_enable, filter_linear_mipmap;
 varying float up;
 varying vec3 wp;
 varying float powered;
+varying float vacant;
 varying float house_seed;
 void vertex(){
 	powered = INSTANCE_CUSTOM.r;
+	vacant = INSTANCE_CUSTOM.b;
 	house_seed = fract(sin(dot(MODEL_MATRIX[3].xz,vec2(12.9898,78.233)))*43758.5453);
 	up = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	wp = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
@@ -225,7 +227,7 @@ void fragment(){
 		// weather, point-light budget and the street lamp field.
 		float evening=smoothstep(0.18,0.83,dusk);
 		vec3 warm=mix(vec3(1.0,0.59,0.24),vec3(1.0,0.83,0.53),house_seed);
-		vec3 emission_linear=srgb_to_linear(warm)*evening*mix(1.02,2.00,clamp(powered,0.,1.));
+		vec3 emission_linear=srgb_to_linear(warm)*evening*(1.0-clamp(vacant,0.,1.))*mix(1.02,2.00,clamp(powered,0.,1.));
 		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
 	}
 }

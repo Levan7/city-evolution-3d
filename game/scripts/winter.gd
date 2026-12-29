@@ -189,7 +189,7 @@ func rebuild(city,force:=false):
 		if festive and id==75 and row[6]==4:
 			_add(groups,403,variant,pos+Vector3.UP*0.11,1.12)
 			_light(pos+Vector3.UP*0.77,1)
-		elif festive and (id in HOMES or id in DECORATED and (id in [6,62,107,108,207] or seed%2==0)):
+		elif festive and ((id in HOMES and (int(row[5])&OCCUPIED_HOME)) or id in DECORATED and (id in [6,62,107,108,207] or seed%2==0)):
 			# At the entrance/lot perimeter so ornaments remain on buildings
 			# even if the player's camera faces a different side.
 			var front:=Vector3(0,0.045,span*0.435)
