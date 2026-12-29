@@ -10,7 +10,7 @@ City Evolution 3D is the Godot-powered edition of [City Evolution](https://githu
 
 ## Download
 
-**Current development target: Preview 40 — Alpha 10.2.** Both Windows and Linux packages passed the desktop build workflow.
+**[Current prerelease: Preview 40 — Alpha 10.2 | Living & Illuminated Cities](https://github.com/Levan7/city-evolution-3d/releases/tag/v0.40.0-godot3d.10.2).** Both Windows and Linux packages passed the desktop build workflow.
 
 | Platform | Package |
 | --- | --- |
