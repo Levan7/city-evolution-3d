@@ -13,6 +13,8 @@
 #include "lincity/modules/river_industries.hpp"
 #include "lincity/road_power.hpp"
 #include "rail_visual.hpp"
+#include "visual/MarineVisual.hpp"
+#include "visual/CityNews.hpp"
 
 #include <algorithm>
 #include <array>
@@ -83,77 +85,72 @@ class CityEvolutionEngine : public RefCounted {
         std::string asset;
         std::vector<MapPoint> path;
         MapPoint dock;
-        int group, tile_ms, stop_ms, width;
-        bool moored;
-        unsigned long departure;
+        int group, tile_ms, dock_ms, far_ms, width, offset;
+        bool fishing, ocean;
     };
     std::vector<RiverBoat> river_boats;
     unsigned long river_refresh_at = 0;
 
     void refresh_river_routes() {
         if (animation_ms < river_refresh_at) return;
-        river_refresh_at = animation_ms + 10000;
-        // Preserve a vessel's route and phase until its dock or water route changes.
-        auto previous = std::move(river_boats);
+        river_refresh_at = animation_ms + 20000;
         river_boats.clear();
-        const auto add_boat = [&](MapPoint start, MapPoint dock, int group, const char* asset,
-                                  int distance, int tile_ms, int stop_ms, int width, bool moored=false) {
-            auto old = std::find_if(previous.begin(), previous.end(), [&](const RiverBoat& b) {
-                return b.group == group && b.dock == dock && b.path.front() == start && b.moored==moored &&
-                    std::all_of(b.path.begin(), b.path.end(), [&](MapPoint p) {
-                        return world->map.is_inside(p) && world->map(p)->is_water() && world->map(p)->is_river();
-                    });
-            });
-            if (old != previous.end()) {
-                river_boats.push_back(std::move(*old));
-                previous.erase(old);
-                return;
-            }
-            auto path = waterRoute(*world, start, {-1, -1}, distance);
-            if(moored && path.size()>=2) path.resize(2);
-            if (path.size() >= 2 && std::all_of(path.begin(), path.end(), [&](MapPoint p) { return world->map(p)->is_water(); }))
-                river_boats.push_back({asset, std::move(path), dock, group,
-                    tile_ms, stop_ms, width, moored, animation_ms});
+        const auto add = [&](std::vector<MapPoint> path, MapPoint dock, int group, const char* asset,
+                             int tile_ms, int dock_ms, int far_ms, int width, bool fishing, bool ocean) {
+            if (path.size()<2 || river_boats.size()>=28) return false;
+            const int offset=(path.front().x*1937+path.front().y*3671)%90000;
+            river_boats.push_back({asset,std::move(path),dock,group,tile_ms,dock_ms,far_ms,width,offset,fishing,ocean});
+            return true;
         };
-        const int n = world->map.len();
-        for (int region = 1; region <= 7; ++region) {
-            const int row = n * region / 8;
-            MapPoint start{-1, -1};
-            for (int y = row; y < std::min(n - 1, row + 9) && start.x < 0; ++y) {
-                for (int x = 1; x < n - 1; ++x) {
-                    if (!world->map({x,y})->is_river()) continue;
-                    start = {x, y};
-                    break;
+        const int n=world->map.len();
+        for(int region=1;region<=3;++region) {
+            const int row=n*region/4;
+            MapPoint start{-1,-1};
+            for(int y=row;y<std::min(n-1,row+9)&&start.x<0;++y)
+                for(int x=1;x<n-1;++x)
+                    if(openBoatWater(*world,{x,y})) {start={x,y};break;}
+            if(start.x>=0) add(waterRoute(*world,start,{-1,-1},24,true),{},0,"Actor/cabin-launch",1450,1000,1500,51,false,false);
+        }
+        // Fishing grounds and birds are scenic only, not additional commodity production.
+        for(int region=1;region<=3;++region) {
+            const int center=n*region/4;
+            MapPoint start{-1,-1};
+            for(int i=-8;i<=8&&start.x<0;++i)
+                for(auto edge:{MapPoint(center+i,n-2),MapPoint(center+i,1),MapPoint(1,center+i),MapPoint(n-2,center+i)}) {
+                    if(!coastalOpening(*world,edge))continue;
+                    const auto inland=edge.y==n-2?edge.n(2):edge.y==1?edge.s(2):edge.x==1?edge.e(2):edge.w(2);
+                    if(openBoatWater(*world,inland)){start=inland;break;}
                 }
-            }
-            if (start.x >= 0 && std::none_of(river_boats.begin(),river_boats.end(),[&](const auto& b){return b.path.front()==start;}))
-                add_boat(start, {}, 0, "Actor/cabin-launch", 24, 1450, 1000, 51);
+            if(start.x>=0) add(waterRoute(*world,start,{-1,-1},6,true),{},0,"Actor/fishing-skiff",2000,18000,26000,42,true,false);
         }
-        for(int i=1;i<=4;++i) {
-            const int x=n*i/5;
-            for(int y=n-2;y>n*3/4;--y) if(world->map({x,y})->is_river() && world->map({x,y})->is_water()) {
-                MapPoint start{x,y};
-                if(std::none_of(river_boats.begin(),river_boats.end(),[&](const auto& b){return b.path.front()==start;}))
-                    add_boat(start,{},0,"Actor/cabin-launch",18,1450,1000,51);
-                break;
+        int freighters=0;
+        for(const auto* building:world->map.constructions) {
+            if(building->isDead()||river_boats.size()>=28) continue;
+            const int group=building->constructionGroup->group;
+            if(group!=GROUP_PORT && group!=GROUP_FISHERY)continue;
+            if(group==GROUP_PORT && freighters>=4)continue;
+            for(auto dock:shorelineWater(*world,building->point,building->constructionGroup->size)) {
+                if(group==GROUP_PORT) {
+                    if(add(coastalWaterRoute(*world,dock),building->point,group,"Actor/coastal-freighter",1800,9000,12000,126,false,true)){++freighters;break;}
+                } else if(add(waterRoute(*world,dock,{-1,-1},8,true),building->point,group,"Actor/fishing-skiff",1900,4500,24000,42,true,false))break;
             }
         }
-        for (const auto* building : world->map.constructions) {
-            const int group = building->constructionGroup->group;
-            if (building->isDead() || (group != GROUP_PORT && group != GROUP_FISHERY)) continue;
-            if (river_boats.size() >= 28) break;
-            if (group == GROUP_PORT) {
-                const auto* port = static_cast<const Port*>(building);
-                if (!port->busy && !port->working_days) continue;
+    }
+
+    // Native transport topology drives both mesh profiles and actor elevation.
+    int bridge_approaches(MapPoint p) const {
+        if(!world->map.is_inside(p))return 0;
+        const auto* t=world->map(p);
+        if(!t->is_transport() || t->is_water())return 0;
+        int mask=0, bit=1;
+        for(auto q:{p.e(),p.s(),p.w(),p.n()}) {
+            if(world->map.is_inside(q)) {
+                const auto* next=world->map(q);
+                if(next->is_water() && next->is_transport())mask|=bit;
             }
-            const auto docks = shorelineWater(*world, building->point, building->constructionGroup->size);
-            if (docks.empty()) continue;
-            const auto start = docks[docks.size() / 2];
-            if (group == GROUP_PORT)
-                add_boat(start, building->point, group, "Actor/coastal-freighter", 42, 2300, 6500, 126);
-            else
-                add_boat(start, building->point, group, "Actor/fishing-skiff", 8, 1900, 4600, 42, !static_cast<const RiverIndustry*>(building)->operating);
+            bit<<=1;
         }
+        return mask;
     }
 
     mutable PackedByteArray normal_map_cache;
@@ -285,6 +282,8 @@ public:
         ClassDB::bind<&CityEvolutionEngine::cabinet>("cabinet", &CityEvolutionEngine::cabinet);
         ClassDB::bind<&CityEvolutionEngine::boat_tiles>("boat_tiles", &CityEvolutionEngine::boat_tiles);
         ClassDB::bind<&CityEvolutionEngine::rail_tiles>("rail_tiles", &CityEvolutionEngine::rail_tiles);
+        ClassDB::bind<&CityEvolutionEngine::bridge_height_mm>("bridge_height_mm", &CityEvolutionEngine::bridge_height_mm);
+        ClassDB::bind<&CityEvolutionEngine::city_news>("city_news", &CityEvolutionEngine::city_news);
         ClassDB::bind<&CityEvolutionEngine::scene_cells>("scene_cells", &CityEvolutionEngine::scene_cells);
         ClassDB::bind<&CityEvolutionEngine::register_art>("register_art", &CityEvolutionEngine::register_art);
         ClassDB::bind<&CityEvolutionEngine::new_world>("new_city", &CityEvolutionEngine::new_world);
@@ -778,6 +777,9 @@ public:
         d["size"] = group->size;
         d["pollution"] = map_tile.pollution;
         d["altitude"] = map_tile.ground.altitude;
+        const int district=world->evolution.districtAt(tile.x,tile.y);
+        if(district>=0 && district<int(world->evolution.districts.size()))d["district"]=gd(world->evolution.districts[district].name);
+        if(c) d["supply_block"] = gd(CityEvolution::supplyBlock(*c));
         d["transit"] = world->transit.covered(point(tile), world->map.len());
         const auto* home = dynamic_cast<const Residence*>(c);
         if (home) {
@@ -796,6 +798,7 @@ public:
             item["name"] = gd(Construction::getStuffName(static_cast<Commodity>(k)));
             item["amount"] = c->commodityCount[k];
             item["capacity"] = capacity;
+            item["daily_need"] = CityEvolution::dailyNeed(*c,k);
             if (const auto* market=dynamic_cast<const Market*>(c)) {
                 item["buy"]=market->commodityRuleCount[k].take;
                 item["sell"]=market->commodityRuleCount[k].give;
@@ -885,25 +888,58 @@ public:
                 const auto* dock = world->map(boat.dock)->construction;
                 if (!dock || dock->isDead() || dock->constructionGroup->group != boat.group) continue;
             }
-            if(boat.moored) {
-                if(world->map(boat.path.front())->is_water()) actor(boat.asset,boat.path[0],boat.path[1],0.0f,0,boat.width|256,-1,0,8);
-                continue;
+            const int segments=int(boat.path.size())-1;
+            const int clock=int((animation_ms+boat.offset)%3600000UL);
+            const auto pose=MarineVisual::pose(clock,segments,boat.tile_ms,boat.dock_ms,boat.far_ms);
+            const auto first=boat.path[pose.outbound?pose.segment:segments-pose.segment];
+            const auto second=boat.path[pose.outbound?pose.segment+1:segments-pose.segment-1];
+            if(!(boat.ocean && pose.offshore) && openBoatWater(*world,first) && openBoatWater(*world,second)) {
+                const int fishing=boat.fishing && !pose.moving && (pose.offshore || !boat.group)?2048:0;
+                actor(boat.asset,first,second,pose.blend,0,boat.width|(!pose.moving?256:0)|fishing,-1,0,8);
             }
-            const int segments = int(boat.path.size()) - 1;
-            const int travel = segments * boat.tile_ms;
-            const int leg = travel + boat.stop_ms;
-            const int time = int((animation_ms - boat.departure) % (2UL * leg));
-            const bool outbound = time < leg;
-            const float index = std::min(float(segments), (time % leg) / float(boat.tile_ms));
-            const int segment = std::min(segments - 1, int(index));
-            const auto first = boat.path[outbound ? segment : segments - segment];
-            const auto second = boat.path[outbound ? segment + 1 : segments - segment - 1];
-            const float fraction = index - segment;
-            if (!world->map(first)->is_water() || !world->map(second)->is_water()) continue;
-            // The dock dwell state is transmitted separately from the model size.
-            actor(boat.asset, first, second, fraction, 0, boat.width | (time % leg >= travel ? 256 : 0), -1, 0, 8);
+            if(boat.fishing && !boat.group) {
+                const float cycle=std::fmod(clock/11000.f,2.f);
+                const float index=(cycle<=1.f?cycle:2.f-cycle)*segments;
+                const int segment=std::min(segments-1,int(index));
+                const auto a=boat.path[segment], b=boat.path[segment+1];
+                if(openBoatWater(*world,a)&&openBoatWater(*world,b))
+                    for(int i=0;i<2;++i)actor("Actor/coastal-bird",cycle<=1.f?a:b,cycle<=1.f?b:a,
+                        cycle<=1.f?index-segment:1.f-index+segment,0,i,-1,i*18-9,9);
+            }
         }
         return result;
+    }
+
+    int bridge_height_mm(Vector2i mm) const {
+        if(!world)return 0;
+        const MapPoint p(int(std::lround(mm.x/1000.0)),int(std::lround(mm.y/1000.0)));
+        if(!world->map.is_inside(p)||!world->map(p)->is_transport())return 0;
+        if(world->map(p)->is_water())return 280;
+        const int mask=bridge_approaches(p), x=mm.x-p.x*1000, y=mm.y-p.y*1000;
+        int height=0, bit=1;
+        for(int v:{x,y,-x,-y}) {
+            if(mask&bit)height=std::max(height,std::clamp((v+500)*280/1000,0,280));
+            bit<<=1;
+        }
+        return height;
+    }
+
+    Dictionary city_news() const {
+        Dictionary result;
+        Array months, incidents;
+        if(world) {
+            const auto& headlines=world->evolution.news;
+            for(const auto& line:headlines) {
+                const auto entry=CityNews::monthly(line);
+                if(entry.date.empty())continue;
+                Dictionary d;d["date"]=gd(entry.date);d["summary"]=gd(entry.summary);d["treasury"]=gd(entry.treasury);
+                months.append(d);
+            }
+            for(const auto& event:CityNews::events(headlines)) {
+                Dictionary d;d["period"]=gd(event.period);d["text"]=gd(event.text);incidents.append(d);
+            }
+        }
+        result["months"]=months;result["incidents"]=incidents;return result;
     }
 
     PackedInt32Array scene_cells(Rect2i region) const {
@@ -1002,6 +1038,7 @@ public:
                 }
                 if (kind==GROUP_TREE || kind==GROUP_TREE2 || kind==GROUP_TREE3) kind=GROUP_WATER;
             }
+            if(t->is_transport()) mask|=bridge_approaches(p)<<4;
             out.insert(out.end(),{x,y,int(t->group),kind,span,flags,mask});
         }
         return out;

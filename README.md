@@ -5,7 +5,7 @@
 City Evolution 3D is the Godot-powered edition of [City Evolution](https://github.com/Levan7/city-evolution), a free and open-source city-building simulation. It combines the native C++ simulation with fully three-dimensional buildings, a freely movable camera, evolving transport, dynamic weather and seasonal city life.
 
 [![Desktop builds](https://github.com/Levan7/city-evolution-3d/actions/workflows/desktop.yml/badge.svg)](https://github.com/Levan7/city-evolution-3d/actions/workflows/desktop.yml)
-[![Development version](https://img.shields.io/badge/Preview%2040-Alpha%2010.2-2a7774)](https://github.com/Levan7/city-evolution-3d/releases)
+[![Development version](https://img.shields.io/badge/Preview%2040-Alpha%2010.3-2a7774)](https://github.com/Levan7/city-evolution-3d/releases)
 [![Support on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b)](https://ko-fi.com/levan4kgaming)
 
 ## Download
@@ -22,6 +22,14 @@ See [Releases](https://github.com/Levan7/city-evolution-3d/releases) for publish
 This is an **alpha / prerelease** edition. OpenGL is the reference renderer; experimental Vulkan may differ in appearance or performance. Keep a backup of your city saves.
 
 ## What's new in Preview 40
+
+### Alpha 10.3 — Living Coasts & Bridges (development)
+
+- Integrated the 2D Preview 40 Hotfix 1 economy and city-services changes: low-volume goods delivery, market staffing and trade permissions, faster workshop recovery, and police construction on credit after unlocking.
+- The City Times separates current problems with clickable locations, monthly city history and incident reports.
+- Fishing boats stop at fishing grounds; small coastal birds and ocean-going container ships animate on navigable water.
+- Track, road and rail river crossings now have raised bridge decks, visible supports, guardrails and approach ramps. Traffic follows the deck height.
+- The updated native and Godot regression tests run in both desktop CI jobs. Existing 3D saves retain their location.
 
 ### Alpha 10.2 — Electricity Hotfix
 
@@ -51,7 +59,7 @@ This is an **alpha / prerelease** edition. OpenGL is the reference renderer; exp
 - Advisor, property, newspaper and incident links can highlight and navigate to sites across the map.
 - Preview 40 simulation and catalogue updates, illustrated help and optional Vulkan daylight calibration.
 
-Read the detailed development notes: [Alpha 10](docs/PREVIEW40-ALPHA10.md) · [Alpha 10.1](docs/PREVIEW40-ALPHA10.1.md) · [Alpha 10.2](docs/PREVIEW40-ALPHA10.2.md). [Preview 39 development notes](docs/) are also available.
+Read the detailed development notes: [Alpha 10](docs/PREVIEW40-ALPHA10.md) · [Alpha 10.1](docs/PREVIEW40-ALPHA10.1.md) · [Alpha 10.2](docs/PREVIEW40-ALPHA10.2.md) · [Alpha 10.3](docs/PREVIEW40-ALPHA10.3.md). [Preview 39 development notes](docs/) are also available.
 
 ## Game features
 

@@ -2,5 +2,5 @@
 <Document style="helpdocument">
   <Paragraph style="htitle">Police</Paragraph>
   <img src="images/emergency/police-station.png" width="220" height="175" />
-  <Paragraph style="hp">Build from Services. Police provide staffed emergency response; fund them in City Hall &gt; Budget / public services.</Paragraph>
+  <Paragraph style="hp">Build from Services. Police provide staffed emergency response; fund them in City Hall &gt; Budget / public services. Once unlocked, a police station may be built on credit even when the treasury is negative.</Paragraph>
 </Document>

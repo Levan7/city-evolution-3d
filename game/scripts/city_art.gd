@@ -21,6 +21,9 @@ func initialize(engine: Object) -> bool:
 		resources.append(key)
 		frames.append(manifest[key])
 		counts.append(manifest[key].size())
+	resources.append("Actor/coastal-bird")
+	frames.append([])
+	counts.append(0)
 	var lighting_data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/lighting.json"))
 	if lighting_data is Dictionary:
 		lighting = lighting_data

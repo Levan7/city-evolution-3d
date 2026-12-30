@@ -374,7 +374,7 @@ func refresh_chunk(key:Vector2i):
 		if id in [7,9,11,46,47,48]:
 			batch(groups,id,mask,pos,1.0,bool(flags&128))
 			if id in [7,11,46,47] and flags&128:
-				batch(groups,409,0,pos,1.0,true)
+				batch(groups,409,0,pos+Vector3.UP*(engine.bridge_height_mm(Vector2i(x*1000,z*1000))/1000.0),1.0,true)
 			continue
 		if hide_buildings and id not in [1,34]: continue
 		if id in [43,44,45]:
@@ -406,7 +406,7 @@ func refresh_chunk(key:Vector2i):
 		if kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 
-const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/steam":316,"Actor/late-steam":317,"Actor/diesel":318,"Actor/rail-coach":319,"Actor/modern-coach":320,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Bluecar":300,"HorseTraffic":305}
+const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/steam":316,"Actor/late-steam":317,"Actor/diesel":318,"Actor/rail-coach":319,"Actor/modern-coach":320,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Actor/coastal-bird":322,"Bluecar":300,"HorseTraffic":305}
 
 func _traffic(region:Rect2i,wide_region:Rect2i):
 	var records:PackedInt32Array=engine.render_tiles(region,hide_buildings,layer)
@@ -440,7 +440,8 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 		var kind:=records[i+7]
 		var pedestrian:=asset in ["Actor/pedestrian","Actor/woman"]
 		var boat:=kind==8
-		if kind not in [6,8] and asset not in ["Bluecar","HorseTraffic"]:continue
+		var bird:=kind==9
+		if kind not in [6,8,9] and asset not in ["Bluecar","HorseTraffic"]:continue
 		var dir:=float(records[i+3])
 		if kind==1: 
 			if dir>=8: dir=fmod(dir,4.0)*2.0
@@ -455,16 +456,20 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 		var elevated:bool=(records[i+6]&1024)!=0
 		if elevated: dz+=42.0/64.0 # cancel projected sprite elevation before setting real height
 		var pos:=Vector3(records[i]+dx+dz,-0.035 if boat else (0.55 if elevated else 0.053),records[i+1]+dz-dx)
-		if not boat and kind!=1: 
+		if bird:
+			pos.y=0.66+records[i+6]*0.18+sin(visual_time/450.0+records[i+6])*0.045
+		elif not boat and not elevated:
+			pos.y+=engine.bridge_height_mm(Vector2i(roundi(pos.x*1000),roundi(pos.z*1000)))/1000.0
+		if not boat and not bird and kind!=1:
 			if pedestrian: pos+=forward.cross(Vector3.UP)*0.40
 			elif not rail: pos+=forward.cross(Vector3.UP)*0.18
 		var priority:int=0 if rail or asset in ["Actor/firetruck","Actor/ambulance","Actor/policecar","Actor/pumpwagon","Actor/bus","Actor/train"] else 1
-		actors_to_draw.append([priority,321 if rail and asset=="Actor/train" else ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset,(records[i+6]&(256 if boat else 4))!=0,(records[i+6]&16)!=0,rail])
+		actors_to_draw.append([priority,321 if rail and asset=="Actor/train" else ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset,(records[i+6]&(256 if boat else 4))!=0,(records[i+6]&16)!=0,rail,bird,(records[i+6]&2048)!=0])
 	actors_to_draw.sort_custom(func(a,b):return a[0]<b[0])
 	for row in actors_to_draw:
 		var id:int=row[1]
 		var pos:Vector3=row[2]
-		if not row[4] and not row[5] and not row[9]:
+		if not row[4] and not row[5] and not row[9] and not row[10]:
 			var overlap:=false
 			for p in occupied:
 				if p.distance_squared_to(pos)<0.10: overlap=true;break
@@ -476,6 +481,8 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 			actors.append(obj)
 		var actor:MeshInstance3D=actors[count]
 		var gait:=int(visual_time/100.0)%8 if id in [301,304,305,306,307,308] and not row[7] else 0
+		if id==322:gait=int(visual_time/100.0)%8
+		elif id==314 and row[11]:gait=1
 		actor.mesh=models.get_mesh(id,gait)
 		actor.scale=Vector3.ONE*(1.20 if row[5] else 1.0)
 		actor.position=pos

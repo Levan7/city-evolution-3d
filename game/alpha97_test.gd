@@ -88,7 +88,7 @@ func run():
 	g._city_times()
 	g._paper_archive()
 	await process_frame
-	assert(g.window_stack.size()==2 and g.civic.panel.has_node("Issues"))
+	assert(g.window_stack.size()==2 and g.modal.find_child("Contents",true,false)!=null)
 	g._dismiss_window()
 	g._dismiss_window()
 	assert(g.modal==parent and g.civic.panel==hall)

@@ -140,17 +140,16 @@ func run():
 	var skiffs:=0
 	for i in range(0,boat_records.size(),8):
 		if g.art.resources[boat_records[i+2]]=="Actor/fishing-skiff":
-			skiffs+=1
 			var t:=Vector2i(boat_records[i],boat_records[i+1])
-			assert(t.distance_to(dock)<5.0)
-	assert(skiffs>0,"New inactive fishery must display a moored fishing boat")
+			if t.distance_to(dock)<11.0:skiffs+=1
+	assert(skiffs>0,"New fishery must display a fishing boat on its local route")
 	g.map.center_on(dock)
 	g.map.last_actor=-1000
 	g.map.update_view()
 	var visible_skiffs:=0
 	for actor in g.map.actors:
-		if actor.visible and actor.mesh==g.map.models.get_mesh(314,0):
+		if actor.visible and actor.mesh in [g.map.models.get_mesh(314,0),g.map.models.get_mesh(314,1)]:
 			visible_skiffs+=1
 	assert(visible_skiffs>0,"Fishing skiff must become a visible 3D actor")
-	print("PASS landfill/urban mine/terminal meshes, native day/night, moored fishing skiff in view")
+	print("PASS landfill/urban mine/terminal meshes, native day/night, fishing skiff in view")
 	quit()

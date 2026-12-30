@@ -552,7 +552,7 @@ var window_positions:Dictionary={}
 
 func _begin_window(heading:String):
 	var prior:String=modal.get_meta("heading","") if is_instance_valid(modal) else ""
-	if (prior.begins_with("CITY HALL") and heading in ["CITY ADVISORS","Local press"]) or (prior=="Local press" and heading=="The City Times archive"):
+	if (prior.begins_with("CITY HALL") and heading in ["CITY ADVISORS","Local press"]) or (prior=="Local press" and heading.begins_with("The City Times —")):
 		window_stack.append([modal,modal_body,civic.panel])
 		modal=null
 		modal_body=null
@@ -2487,24 +2487,55 @@ func _city_times():
 	_paper_label(neighbors,"AROUND TOWN",20,420)
 	_paper_label(neighbors,"Public approval %d%%. Farm yield %d%% of normal this season."%[stats.approval,stats.harvest],16,420)
 	var actions:=UI.row(content)
-	if not advice.is_empty() and not advice[0].locations.is_empty():
-		actions.add_child(UI.button("Visit lead story",_focus_advice.bind(advice[0].locations[0])))
-	else:actions.add_child(UI.button("Council report",_open_advisors))
-	actions.add_child(UI.button("Past issues",_paper_archive))
+	actions.add_child(UI.button("Locate current issues",_paper_issues))
+	actions.add_child(UI.button("Monthly city history",_paper_archive.bind(false)))
+	actions.add_child(UI.button("News and incidents",_paper_archive.bind(true)))
 
-func _paper_archive():
-	civic.frame("The City Times archive",700,540,true)
-	var scroll:=ScrollContainer.new()
-	scroll.name="Issues"
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	_place(civic.panel,scroll,Rect2(20,54,660,420))
-	var list:=UI.column(scroll,9)
-	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var lines:PackedStringArray=engine.snapshot().headlines
-	if lines.is_empty():_wrapped(list,"The first issue arrives at the monthly review.",610)
-	for line in lines:
-		var monthly:=line.begins_with("Year ")
-		if monthly and list.get_child_count()>0:list.add_child(HSeparator.new())
-		var item:=_wrapped(list,line,610,Color("#f1cc78") if monthly else Color("#e1eeec"))
-		item.add_theme_font_size_override("font_size",17)
-	civic.button("Back to newspaper",210,488,280,36,_dismiss_window if not window_stack.is_empty() else _city_times)
+func _paper_issues():
+	var list:=_open_modal("The City Times — current problems",690)
+	var advice:Array=engine.advice()
+	if advice.is_empty():_wrapped(list,"No current council warnings.",650)
+	for item:Dictionary in advice:
+		list.add_child(HSeparator.new())
+		list.add_child(UI.label(item.title,19,UI.ACCENT))
+		_wrapped(list,item.text,650)
+		for tile:Vector2i in item.locations:
+			var hit:Dictionary=engine.inspect_tile(tile)
+			if hit.is_empty():continue
+			var site:=str(hit.name)
+			if hit.has("district"):site+=" in "+str(hit.district)
+			var label:String="%s (%d, %d)"%[site,tile.x,tile.y]
+			if item.title in ["Homes short of goods","Businesses and services short of goods"]:
+				for stock:Dictionary in hit.stock:
+					if stock.id==3:
+						label+=" — %d of %d goods needed"%[stock.amount,stock.daily_need]
+						break
+			elif item.title=="Goods production blocked" and not str(hit.get("supply_block","")).is_empty():
+				label+=" — "+str(hit.supply_block)
+			var button:=UI.button("Go to "+label,_focus_advice.bind(tile))
+			button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+			button.tooltip_text=label
+			list.add_child(button)
+	list.add_child(UI.button("Back to newspaper",_dismiss_window if not window_stack.is_empty() else _city_times))
+
+func _paper_archive(incidents:=false):
+	var list:=_open_modal("The City Times — news and incidents" if incidents else "The City Times — monthly history",650)
+	var news:Dictionary=engine.city_news()
+	if incidents:
+		_wrapped(list,"Historical events may already be resolved. Locate current issues to find active problems.",610)
+		var period:=""
+		for item:Dictionary in news.incidents:
+			if item.period!=period:
+				period=item.period
+				list.add_child(HSeparator.new())
+				list.add_child(UI.label(period,18,UI.ACCENT))
+			_wrapped(list,item.text,610)
+		if news.incidents.is_empty():_wrapped(list,"No recorded incidents yet.",610)
+	else:
+		for item:Dictionary in news.months:
+			list.add_child(HSeparator.new())
+			list.add_child(UI.label(item.date,19,UI.ACCENT))
+			_wrapped(list,item.summary,610)
+			_wrapped(list,item.treasury,610)
+		if news.months.is_empty():_wrapped(list,"The first edition arrives at the monthly review.",610)
+	list.add_child(UI.button("Back to newspaper",_dismiss_window if not window_stack.is_empty() else _city_times))

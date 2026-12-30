@@ -162,8 +162,8 @@ func rebuild(city,force:=false):
 		var variant:=posmod(seed,5)
 		if id in ROADS:
 			if int(row[5])&128:
-				glow_points.append([pos+Vector3(0.22,0.53,0.38),Color("#ffc47d")])
-			if row[2]==21 or not _settled(tile,settlement):continue
+				glow_points.append([pos+Vector3(0.22,0.53,0.38)+Vector3.UP*(city.engine.bridge_height_mm(tile*1000)/1000.0),Color("#ffc47d")])
+			if row[2]==21 or (int(row[6])&240)!=0 or not _settled(tile,settlement):continue
 			var decor:=_sample(tile)
 			var angle:=PI*0.5 if (int(row[6])&5)!=0 else 0.0
 			var side:=Vector3(0.41,0.04,0.26).rotated(Vector3.UP,angle)

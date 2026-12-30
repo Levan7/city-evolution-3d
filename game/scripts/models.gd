@@ -717,11 +717,92 @@ func housing(id:int):
 			for i in [-1,1]: round_part(i*0.096,0.316,0.043,0.016,0.016,0.223,IVORY)
 			box(0,0.3,0.26,0.27,0.15,0.03,IVORY)
 
+# Bridge tiles share the simulation topology but use a raised, supported deck.
+const BRIDGE_RISE:=0.28
+
+func approach_height(p:Vector3,mask:int)->float:
+	var h:=0.0
+	var values:=[p.x,p.z,-p.x,-p.z]
+	for i in 4:
+		if mask&(1<<i):h=maxf(h,clampf(values[i]+0.5,0.0,1.0)*BRIDGE_RISE)
+	return h
+
+func bridge_structure(id:int,mask:int):
+	var rail:=id==48
+	var timber:=id==46
+	var edge_color:=OAK if timber else (0x65716f if rail else 0xa49c89)
+	# Narrow supports leave a visible water channel under the deck.
+	box(0,0,-0.15,0.26,0.26,0.36,OAK if timber else 0x928b7e)
+	box(0,0,0.17,0.43,0.43,0.075,edge_color)
+	# Structural girders beneath the roadway, aligned with each connected arm.
+	for i in 4:
+		painting=Transform3D(Basis(Vector3.UP,(1-i)*PI/2),Vector3.ZERO)
+		if mask&(1<<i):
+			for side in [-1,1]:
+				box(side*0.29,0.25,0.205,0.075,0.50,0.075,edge_color)
+		else:
+			# No guardrail across a connected road or railway end.
+			for j in 3:
+				box((j-1)*0.35,0.465,0.315,0.044,0.045,0.155,edge_color)
+			box(0,0.465,0.443,0.99,0.047,0.035,edge_color)
+			if rail or timber:
+				box(0,0.465,0.373,0.97,0.028,0.025,edge_color)
+			else:
+				box(0,0.465,0.315,0.99,0.09,0.074,edge_color)
+			if rail:
+				rod(Vector3(-0.46,0.34,0.465),Vector3(0,0.64,0.465),0.035,edge_color)
+				rod(Vector3(0,0.64,0.465),Vector3(0.46,0.34,0.465),0.035,edge_color)
+				box(0,0.465,0.315,0.043,0.043,0.34,edge_color)
+	painting=Transform3D.IDENTITY
+
 func transport(id:int,mask:int):
+	var bridges:=id in [46,47,48]
+	var approach:=(mask>>4)&15 if id in [7,9,11] else 0
+	mask&=15
+	var start:=verts.size()
+	transport_surface(id,mask,approach!=0)
+	if bridges or approach:
+		for i in range(start,verts.size()):
+			var p:=verts[i]
+			p.y+=BRIDGE_RISE if bridges else approach_height(p,approach)
+			verts[i]=p
+		# Recompute sloping road normals; the original transport geometry is quad-based.
+		for i in range(start,verts.size(),4):
+			var n:Vector3=(verts[i+1]-verts[i]).cross(verts[i+2]-verts[i]).normalized()
+			for j in 4:normals[i+j]=n
+	if bridges:
+		bridge_structure(id,mask)
+	elif approach:
+		# Stone-faced approach embankment, from ground to its raised deck.
+		var a:=Vector3(-0.5,0,-0.5)
+		var b:=Vector3(0.5,0,-0.5)
+		var c:=Vector3(0.5,0,0.5)
+		var d:=Vector3(-0.5,0,0.5)
+		for edge in [[a,b],[b,c],[c,d],[d,a]]:
+			var u:Vector3=edge[0]
+			var v:Vector3=edge[1]
+			var hu:=approach_height(u,approach)
+			var hv:=approach_height(v,approach)
+			if hu>0.001:
+				face(v,u,u+Vector3.UP*hu,v+Vector3.UP*hv,0x9d9686)
+			elif hv>0.001:
+				face(v,u,v+Vector3.UP*hv,v+Vector3.UP*hv,0x9d9686)
+
+func transport_slab(x:float,z:float,y:float,w:float,l:float,h:float,col:int,split:bool):
+	# Subdivide approach paving so even a multi-directional ramp follows the
+	# same profile as vehicles instead of interpolating four raised corners.
+	if not split:
+		box(x,z,y,w,l,h,col)
+		return
+	for i in 4:
+		for j in 4:
+			box(x+w*((i+0.5)/4.0-0.5),z+l*((j+0.5)/4.0-0.5),y,w/4.0,l/4.0,h,col)
+
+func transport_surface(id:int,mask:int,split:=false):
 	var rail:=id in [9,48,60,61]
 	var col:=0x6c6156 if rail else (0x66666a if id in [7,46] else 0x52565b)
-	box(0,0,0,1,1,0.035,PATH)
-	box(0,0,0.035,0.73,0.73,0.006,col)
+	transport_slab(0,0,0,1,1,0.035,PATH,split)
+	transport_slab(0,0,0.035,0.73,0.73,0.006,col,split)
 	if id==61:
 		box(0,0,-0.48,0.237,0.237,0.48,STONE)
 		box(0,0,-0.098,0.772,0.772,0.108,SLATE)
@@ -734,7 +815,7 @@ func transport(id:int,mask:int):
 	for i in 4:
 		if not (mask & (1<<i)): continue
 		painting=Transform3D(Basis(Vector3.UP,(1-i)*PI/2),Vector3.ZERO)
-		box(0,0.43,0.041,0.73,0.14,0.004,col)
+		transport_slab(0,0.43,0.041,0.73,0.14,0.004,col,split)
 		if rail:
 			if id==60:box(0.312,0.25,0.049,0.021,0.5,0.014,GOLD)
 			if id==61:box(0,0.414,-0.043,0.772,0.172,0.079,SLATE)
@@ -1393,6 +1474,18 @@ func wheel(x:float,z:float,y:float,r:float,col:int):
 	painting=save
 
 func moving_model(id:int,gait:int):
+	if id==322:
+		var flap:=sin(TAU*gait/8.0)*0.075
+		box(0,0,0,0.095,0.044,0.039,IVORY)
+		box(0.050,0,0.016,0.04,0.033,0.029,IVORY)
+		box(0.078,0,0.018,0.028,0.015,0.013,GOLD)
+		for side in [-1,1]:
+			var a:=Vector3(0.031,0.022,side*0.018)
+			var b:=Vector3(-0.010,flap,side*0.14)
+			var c:=Vector3(-0.05,flap*0.8,side*0.11)
+			face(a,b,c,Vector3(-0.032,0.02,side*0.018),0xeee9de)
+			face(b,Vector3(-0.016,flap,side*0.16),Vector3(-0.05,flap*0.8,side*0.11),c,SLATE)
+		return
 	if id in [304,305,306,307]:
 		var coach:=id!=304
 		horse(0.105 if coach else 0.0,-0.03 if id==306 else 0.0,gait,0x93623b if id!=307 else 0xb18b65)
@@ -1446,6 +1539,13 @@ func moving_model(id:int,gait:int):
 		if id==314:
 			for j in 3: round_part(length*0.23,(j-1)*width*0.22,0.035,0.024,0.026,0.035,0xb28e59,7)
 			box(0.09,0,0.04,0.012,0.012,0.17,OAK)
+			if gait==1:
+				# Seated angler, rod and a taut line reaching the water.
+				box(0.14,0,0.061,0.047,0.052,0.078,0x526d62)
+				round_part(0.15,0,0.139,0.026,0.023,0.042,STONE,7)
+				round_part(0.15,0,0.177,0.037,0.026,0.016,SLATE,7)
+				rod(Vector3(0.15,0.126,0),Vector3(0.27,0.24,0.16),0.009,OAK)
+				rod(Vector3(0.27,0.24,0.16),Vector3(0.27,-0.015,0.16),0.003,0xc3c9bd)
 		elif id==315:
 			for j in 3:
 				box(length*(0.12+j*0.09),0,0.031,length*0.08,width*0.65,0.062,[0xb96b46,0x6a8080,0x8b7753][j])
