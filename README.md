@@ -5,7 +5,7 @@
 City Evolution 3D is the Godot-powered edition of [City Evolution](https://github.com/Levan7/city-evolution), a free and open-source city-building simulation. It combines the native C++ simulation with fully three-dimensional buildings, a freely movable camera, evolving transport, dynamic weather and seasonal city life.
 
 [![Desktop builds](https://github.com/Levan7/city-evolution-3d/actions/workflows/desktop.yml/badge.svg)](https://github.com/Levan7/city-evolution-3d/actions/workflows/desktop.yml)
-[![Development version](https://img.shields.io/badge/Preview%2041-Alpha%2011-2a7774)](https://github.com/Levan7/city-evolution-3d/releases)
+[![Development version](https://img.shields.io/badge/Preview%2041-Alpha%2011.1-2a7774)](https://github.com/Levan7/city-evolution-3d/releases)
 [![Support on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b)](https://ko-fi.com/levan4kgaming)
 
 ## Download
@@ -23,7 +23,14 @@ This is an **alpha / prerelease** edition. OpenGL is the reference renderer; exp
 
 ## What's new in Preview 41
 
-### Alpha 11 — Hills & Legends (development candidate)
+### Alpha 11.1 — Smooth Mountains (development candidate)
+
+- Woodlands now follow a continuous, smoothly shaded terrain surface instead of forming individual stepped platforms. Native construction levels, water, grading and existing saves are preserved.
+- Native indexed mesh generation, independent ground/scenery caches, visible-first chunk updates and a per-update relief rebuild budget reduce CPU spikes. Animation-only ticks no longer rescan static terrain.
+- First acknowledged notifications are fully laid out before display; their textures are preloaded, and VSync is explicitly enabled. Hardware/compositor confirmation is still needed.
+- See [Alpha 11.1 development and benchmark notes](docs/PREVIEW41-ALPHA11.1.md).
+
+### Alpha 11 — Hills & Legends
 
 - Integrated the native simulation of 2D Preview 41 Hotfix 1, including natural terrain, paid earthworks, terrain grading, cable transit and tourism at lake resorts and Dracula’s Castle.
 - Mountainous and alpine worlds have true 3D relief, cliffs and animated waterfalls; hills, routes, coverage, districts, parks and incident markers follow the terrain.

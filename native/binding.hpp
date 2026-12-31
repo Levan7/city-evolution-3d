@@ -2,6 +2,7 @@
 #pragma once
 #include "gdextension_interface.h"
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <vector>
 #include <stdexcept>
@@ -35,6 +36,13 @@ template<class T>struct Packed:std::vector<T>{
 using PackedStringArray=Packed<String>;
 using PackedByteArray=Packed<uint8_t>;
 using PackedInt32Array=Packed<int32_t>;
+// Official Godot desktop builds use single-precision real_t. These plain
+// buffers are copied directly into engine-owned packed vector arrays.
+struct Float2 {float x,y;};
+struct Float3 {float x,y,z;};
+static_assert(sizeof(Float2)==2*sizeof(float) && sizeof(Float3)==3*sizeof(float));
+using PackedVector2Array=Packed<Float2>;
+using PackedVector3Array=Packed<Float3>;
 inline void* internal(const void* p,GDExtensionVariantType type){
     if(PROC(VariantGetType,"variant_get_type")(p)!=type)throw std::runtime_error("Unexpected argument type");
     return PROC(GetVariantGetInternalPtrFunc,"variant_get_ptr_internal_getter")(type)(const_cast<void*>(p));
@@ -77,6 +85,18 @@ struct V {
     }
     void append(const V& v){call("append",&v);}
     V(const PackedStringArray& a):V(VT(PACKED_STRING_ARRAY)){for(auto& s:a) append(s);}
+    V(const PackedVector2Array& a):V(VT(PACKED_VECTOR2_ARRAY)){
+        if(a.empty())return;
+        V n(a.size());call("resize",&n);
+        auto ptr=PROC(PackedVector2ArrayOperatorIndex,"packed_vector2_array_operator_index")(internal(data,VT(PACKED_VECTOR2_ARRAY)),0);
+        std::memcpy(ptr,a.data(),a.size()*sizeof(Float2));
+    }
+    V(const PackedVector3Array& a):V(VT(PACKED_VECTOR3_ARRAY)){
+        if(a.empty())return;
+        V n(a.size());call("resize",&n);
+        auto ptr=PROC(PackedVector3ArrayOperatorIndex,"packed_vector3_array_operator_index")(internal(data,VT(PACKED_VECTOR3_ARRAY)),0);
+        std::memcpy(ptr,a.data(),a.size()*sizeof(Float3));
+    }
     V(const PackedInt32Array& a):V(VT(PACKED_INT32_ARRAY)){
         if(a.empty())return;
         V n(a.size());call("resize",&n);

@@ -130,10 +130,14 @@ jobs:
           XDG_DATA_HOME: ${{ runner.temp }}/preview41-visual-profile
           CE_TEST_EMPTY_PROFILE: "1"
           CE_TERRAIN_VISUAL_OUTPUT: ${{ runner.temp }}/preview41-terrain.png
+          CE_TERRAIN_NOTIFICATION_OUTPUT: ${{ runner.temp }}/preview41-notification.png
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           timeout 240 xvfb-run -a -s "-screen 0 1280x800x24" "$GODOT_EXE" --path game --rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11 --audio-driver Dummy --resolution 1280x800 -s alpha41_test.gd 2>&1 | tee "$RUNNER_TEMP/preview41-visual.log"
           grep -q 'PASS rendered Preview 41 alpine terrain' "$RUNNER_TEMP/preview41-visual.log"
+          grep -q 'PASS rendered first notification' "$RUNNER_TEMP/preview41-visual.log"
+          test -s "$RUNNER_TEMP/preview41-terrain.png"
+          test -s "$RUNNER_TEMP/preview41-notification.png"
           if grep -Ei 'SCRIPT ERROR|^ERROR:|shader compilation error|shader error' "$RUNNER_TEMP/preview41-visual.log"; then exit 1; fi
       - name: Experimental Vulkan comparison (Mesa lavapipe)
         continue-on-error: true
@@ -188,7 +192,7 @@ jobs:
           curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool.AppImage"
           curl --fail --location --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$RUNNER_TEMP/runtime-x86_64"
           chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
-          image="linux-release/CityEvolution-41-Godot3D-Alpha11-Linux-x86_64.AppImage"
+          image="linux-release/CityEvolution-41-Godot3D-Alpha11.1-Linux-x86_64.AppImage"
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool.AppImage" --no-appstream --runtime-file "$RUNNER_TEMP/runtime-x86_64" "$RUNNER_TEMP/CityEvolution3D.AppDir" "$image"
           chmod +x "$image"
           test -s "$image"
@@ -204,7 +208,7 @@ jobs:
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-41-Godot3D-Alpha11-Linux-AppImage
+          name: CityEvolution-41-Godot3D-Alpha11.1-Linux-AppImage
           path: linux-release/
           if-no-files-found: error
 
@@ -297,7 +301,7 @@ jobs:
           if ($proc.ExitCode -ne 0 -or !(Select-String $log -Pattern 'Title ready') -or (Select-String $log -Pattern 'SCRIPT ERROR|^ERROR:')) { throw 'Exported EXE startup failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-41-Godot3D-Alpha11-Windows
+          name: CityEvolution-41-Godot3D-Alpha11.1-Windows
           path: windows-release/
       - name: Upload Windows diagnostics
         if: always()
