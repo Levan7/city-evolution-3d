@@ -252,29 +252,29 @@ func budget(tab:=0):
 
 func transit():
 	game.engine.set_policy("refresh_transit",0)
-	frame("TRANSPORT REPORT",800,612,true)
+	frame("TRANSPORT REPORT",800,654,true)
 	var s:=data
 	label("%d homes with job access | Shopping trips %d/month | Fares about $%d/month"%[s.served_homes,s.shopping_trips,s.fare_revenue],10,45,780,35)
-	for i in 5:
+	for i in 6:
 		var y:=92+i*42
-		var fare:int=s.fares[i] if i<4 else s.airport_fare
-		var key:String="fare_%d"%i if i<4 else "airport_fare"
+		var fare:int=s.fares[i] if i<5 else s.airport_fare
+		var key:String="fare_%d"%i if i<5 else "airport_fare"
 		var desc:String
-		if i<4:desc="%s: %d trips/month | %d connected | %d disconnected | %d unstaffed"%[["Bus","Rail","Underground","Elevated"][i],s.passengers[i],s.connected[i],s.disconnected[i],s.unstaffed[i]]
+		if i<5:desc="%s: %d trips/month | %d connected | %d disconnected | %d unstaffed"%[["Bus","Rail","Underground","Elevated","Cable car"][i],s.passengers[i],s.connected[i],s.disconnected[i],s.unstaffed[i]]
 		else:desc="Regional airports: %d operating / %d built | %d tickets per active airport/day"%[s.airports_operating,s.airports,s.airport_tickets]
 		label(desc,10,y,580,40,17,Color.WHITE,true)
 		button("−",603,y,48,32,change.bind(key,fare-1,transit))
-		var l:=label("$%d%s"%[fare," / trip" if i<4 else ""],655,y,75,32,16)
+		var l:=label("$%d%s"%[fare," / trip" if i<5 else ""],655,y,75,32,16)
 		l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		button("+",733,y,48,32,change.bind(key,fare+1,transit))
-	label("Higher fares reduce demand. Ground fares are assessed monthly. Flights cost $0 to $20 per ticket and earn revenue on operating days.",10,310,780,58,17,FAINT,true)
-	button(["Normal city view","Show all transit","Underground track view","Elevated track view"][game.map.layer],40,370,720,36,func():game.map.layer=(game.map.layer+1)%4;game.map.mark_dirty();transit())
-	button("Refresh service report",35,418,340,36,transit)
-	button("Close report",425,418,340,36,game._close_modal)
+	label("Higher fares reduce demand. Ground fares are assessed monthly. Flights cost $0 to $20 per ticket and earn revenue on operating days.",10,352,780,58,17,FAINT,true)
+	button(["Normal city view","Show all transit","Underground track view","Elevated track view","Cable line view"][game.map.layer],40,412,720,36,func():game.map.layer=(game.map.layer+1)%5;game.map.mark_dirty();transit())
+	button("Refresh service report",35,460,340,36,transit)
+	button("Close report",425,460,340,36,game._close_modal)
 	var total:int=s.stop_upkeep+s.terminal_upkeep+s.station_upkeep+s.freight_upkeep+s.road_upkeep+s.rail_upkeep
-	label("FIXED UPKEEP PER MONTH     $%s"%game._comma(total),26,469,744,28,18,GOLD)
-	label("Bus stops $%s    ·    Terminals $%s    ·    Rail / metro $%s    ·    Freight $%s"%[game._comma(s.stop_upkeep),game._comma(s.terminal_upkeep),game._comma(s.station_upkeep),game._comma(s.freight_upkeep)],26,500,744,48,16,Color.WHITE,true)
-	label("Roads $%s · Rail $%s / month · Construction this year $%s. Idle facilities still cost money."%[game._comma(s.road_upkeep),game._comma(s.rail_upkeep),game._comma(s.capital_ytd)],26,552,744,50,16,FAINT,true)
+	label("FIXED UPKEEP PER MONTH     $%s"%game._comma(total),26,511,744,28,18,GOLD)
+	label("Bus stops $%s    ·    Terminals $%s    ·    Rail / metro / cable $%s    ·    Freight $%s"%[game._comma(s.stop_upkeep),game._comma(s.terminal_upkeep),game._comma(s.station_upkeep),game._comma(s.freight_upkeep)],26,542,744,48,16,Color.WHITE,true)
+	label("Roads $%s · Rail $%s / month · Construction this year $%s. Idle facilities still cost money."%[game._comma(s.road_upkeep),game._comma(s.rail_upkeep),game._comma(s.capital_ytd)],26,594,744,50,16,FAINT,true)
 
 func property():
 	frame("Property and redevelopment",660,503,true)

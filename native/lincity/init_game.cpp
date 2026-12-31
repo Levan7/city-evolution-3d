@@ -22,6 +22,7 @@
 ** ---------------------------------------------------------------------- */
 
 #include "init_game.hpp"
+#include "terrain.hpp"
 
 #include <algorithm>                // for max, min
 #include <cassert>                  // for assert
@@ -85,6 +86,11 @@ static std::optional<MapPoint> overfill_lake(Map& map, MapPoint start);//, Shore
 /* ---------------------------------------------------------------------- *
  * Public Functions
  * ---------------------------------------------------------------------- */
+
+void seedWorldGeneration(unsigned seed) {
+  std::srand(seed);
+  BasicUrbg::get().seed(seed);
+}
 
 std::unique_ptr<World>
 new_city(city_settings *city, int mapSize) {
@@ -363,6 +369,8 @@ create_new_city(city_settings *city, int mapSize, int old_setup_ground,
   } else
     world.total_money = WorldSetup::emptyStartMoney;
 
+  if(city->natural_relief) Terrain::generate(world,city->terrain_seed,static_cast<Terrain::Relief>(std::clamp(city->relief_level,1,3)));
+  if(city->supernatural) Terrain::addCastle(world,city->terrain_seed);
   generateMineralDeposits(world);
 
   // TODO: this was already done in setup_land. Need it be done again?

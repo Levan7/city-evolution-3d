@@ -3,6 +3,52 @@ extends Node3D
 
 const INVALID_TILE := Vector2i(-1,-1)
 const CHUNK := 16
+const ReliefMesh=preload("res://scripts/relief_mesh.gd")
+var relief_enabled:=false
+var flat_planning:=false
+var relief_lod:=false
+var terrain_marker:=MeshInstance3D.new()
+var terrain_marker_key:=-1
+var slope_meshes:Dictionary={}
+var terrain_revision:=0
+var castle_tile:=INVALID_TILE
+var castle_visit:=INVALID_TILE
+var property_key:=-1
+var waterfall_material:ShaderMaterial
+
+func is_relief()->bool:
+	return relief_enabled and not flat_planning
+
+func surface_height(x:float,z:float)->float:
+	if not is_relief():return 0.0
+	return engine.terrain_height_mm(Vector2i(roundi(x*1000),roundi(z*1000)))/1000.0
+
+func corner_heights(tile:Vector2i)->PackedInt32Array:
+	if not is_relief():return PackedInt32Array([0,0,0,0])
+	var h:PackedInt32Array=engine.relief_cells(Rect2i(tile,Vector2i.ONE))
+	return h.slice(1,5) if h.size()==7 else PackedInt32Array([0,0,0,0])
+
+func toggle_flat_planning():
+	if not relief_enabled:return
+	flat_planning=not flat_planning
+	clear_chunks()
+	winter.reset()
+	last_update=-1000
+	last_region=Rect2i()
+	overlay_hash=-1
+	coverage_key=0
+	terrain_marker_key=-1
+	keep_in_city()
+	mark_dirty()
+	if is_instance_valid(property_overlay):property_overlay.hide()
+
+func _colored_surface(tiles:Array[Vector2i],inks:Array[Color],lift:float)->ArrayMesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in tiles.size():
+		ReliefMesh.top(st,ReliefMesh.quad(tiles[i].x,tiles[i].y,corner_heights(tiles[i]),lift),inks[i],true)
+	return st.commit()
+
 const RendererStyle=preload("res://scripts/renderer_style.gd")
 var engine:Object
 var art:RefCounted
@@ -45,6 +91,7 @@ var hide_buildings:=false
 var layer:=0
 var hover:=INVALID_TILE
 var footprint:=1
+var centered_footprint:=false
 var can_place:=true
 var zone_start:=INVALID_TILE
 var zone_type:=0
@@ -72,6 +119,8 @@ var power_badge_texture:ImageTexture
 
 var marker:=MeshInstance3D.new()
 var coverage_marker:=MultiMeshInstance3D.new()
+var relief_coverage:=MeshInstance3D.new()
+var relief_route:=MeshInstance3D.new()
 var coverage_key:=0
 var coverage_updated:=0
 var route_marker:=MultiMeshInstance3D.new()
@@ -107,6 +156,10 @@ func _ready():
 	env.fog_density=0.003
 	env.fog_sky_affect=0.1
 	camera.environment=env
+	# Supplied Alpha 9.6 reference curve. Mobile alone was measured; keep
+	# OpenGL and Forward+ untouched and retain the existing daylight calibration.
+	if RenderingServer.get_current_rendering_method()=="mobile" and not lighting_trial and OS.get_environment("CE_DISABLE_VULKAN_LUT")!="1":
+		RendererStyle.apply_mobile_curve(env)
 	sun.rotation_degrees=Vector3(-52,-34,0)
 	sun.light_color=Color("#fff9f0")
 	sun.shadow_enabled=true
@@ -118,11 +171,23 @@ func _ready():
 	sun.directional_shadow_blend_splits=true
 	sun.shadow_bias=0.065
 	sun.shadow_normal_bias=0.7
+	add_child(terrain_marker)
+	terrain_marker.material_override=_marker_material(Color.WHITE)
+	terrain_marker.material_override.vertex_color_use_as_albedo=true
+	terrain_marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	terrain_marker.hide()
 	add_child(marker)
 	marker.mesh=BoxMesh.new()
 	marker.material_override=_marker_material(Color.WHITE)
 	marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	marker.hide()
+	add_child(relief_coverage)
+	add_child(relief_route)
+	for obj in [relief_coverage,relief_route]:
+		obj.material_override=_marker_material(Color.WHITE)
+		obj.material_override.vertex_color_use_as_albedo=true
+		obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		obj.hide()
 	add_child(coverage_marker)
 	coverage_marker.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var coverage_mat:=_marker_material(Color.WHITE)
@@ -140,6 +205,7 @@ func _ready():
 func show_coverage(id:int,tile:Vector2i,existing:bool):
 	if tile==INVALID_TILE or fly:
 		coverage_marker.hide()
+		relief_coverage.hide()
 		coverage_key=0
 		return
 	var fingerprint:=hash([id,tile,existing])
@@ -150,6 +216,7 @@ func show_coverage(id:int,tile:Vector2i,existing:bool):
 	var cells:PackedInt32Array=engine.coverage(id,tile,existing)
 	if cells.is_empty():
 		coverage_marker.hide()
+		relief_coverage.hide()
 		return
 	var mm:=MultiMesh.new()
 	mm.transform_format=MultiMesh.TRANSFORM_3D
@@ -159,6 +226,17 @@ func show_coverage(id:int,tile:Vector2i,existing:bool):
 	mm.mesh=plane
 	mm.instance_count=cells.size()/3
 	var colors:=[Color(0.21,0.92,0.30,0.23) if existing else Color(0.22,0.44,0.95,0.21),Color(0.41,0.84,0.95,0.16),Color(0.25,0.78,0.96,0.28),Color(1,0.79,0.25,0.30),Color(0.25,0.78,0.96,0.55)]
+	if is_relief():
+		var tiles:Array[Vector2i]=[]
+		var inks:Array[Color]=[]
+		for i in range(0,cells.size(),3):
+			tiles.append(Vector2i(cells[i],cells[i+1]))
+			inks.append(colors[cells[i+2]])
+		relief_coverage.mesh=_colored_surface(tiles,inks,0.065)
+		relief_coverage.show()
+		coverage_marker.hide()
+		return
+	relief_coverage.hide()
 	for i in mm.instance_count:
 		var pos:=Vector3(cells[i*3],0.055+0.001*cells[i*3+2],cells[i*3+1])
 		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY,pos))
@@ -168,6 +246,14 @@ func show_coverage(id:int,tile:Vector2i,existing:bool):
 
 
 func show_route(tiles:Array[Vector2i],valid:PackedByteArray):
+	if is_relief():
+		var inks:Array[Color]=[]
+		for i in tiles.size(): inks.append(Color(0.18,0.89,0.25,0.54) if valid[i] else Color(0.93,0.21,0.13,0.62))
+		relief_route.mesh=_colored_surface(tiles,inks,0.10)
+		relief_route.show()
+		route_marker.hide()
+		return
+	relief_route.hide()
 	var mm:=MultiMesh.new()
 	mm.transform_format=MultiMesh.TRANSFORM_3D
 	mm.use_colors=true
@@ -183,6 +269,7 @@ func show_route(tiles:Array[Vector2i],valid:PackedByteArray):
 
 func clear_route():
 	route_marker.hide()
+	relief_route.hide()
 
 func _marker_material(c:Color) -> StandardMaterial3D:
 	var mat:=StandardMaterial3D.new()
@@ -200,8 +287,9 @@ func _sync():
 		var ray:=-basis3.z
 		var reach:=clampf(camera.position.y/maxf(-ray.y,0.1),0.2,35)
 		focus=camera.position+ray*reach
-		focus.y=0
+		focus.y=surface_height(focus.x,focus.z)
 	else:
+		focus.y=surface_height(focus.x,focus.z)
 		var ortho:=camera.projection==Camera3D.PROJECTION_ORTHOGONAL
 		var back:=distance if not ortho else maxf(distance,6.0+distance*0.425/tan(pitch))
 		camera.position=focus+basis3.z*back
@@ -260,7 +348,29 @@ func pan(relative:Vector2):
 		keep_in_city()
 
 func ground(point:Vector2):
-	return Plane(Vector3.UP,0).intersects_ray(camera.project_ray_origin(point),camera.project_ray_normal(point))
+	var origin:=camera.project_ray_origin(point)
+	var ray:=camera.project_ray_normal(point)
+	if not is_relief():
+		return Plane(Vector3.UP,0).intersects_ray(origin,ray)
+	if ray.y>=-0.0001:return null
+	var start:=maxf(0,(origin.y-13.6)/-ray.y)
+	var finish:=(origin.y+0.1)/-ray.y
+	var st:=0.20/maxf(0.15,Vector2(ray.x,ray.z).length())
+	var t:=start
+	while t<=finish+st:
+		var pos:=origin+ray*minf(t,finish)
+		if pos.x>=-0.5 and pos.z>=-0.5 and pos.x<map_size-0.5 and pos.z<map_size-0.5:
+			if pos.y<=surface_height(pos.x,pos.z):
+				var lo:=maxf(start,t-st)
+				var hi:=minf(t,finish)
+				for i in 9:
+					var mid:=(lo+hi)*0.5
+					var p:=origin+ray*mid
+					if p.y<=surface_height(p.x,p.z):hi=mid
+					else:lo=mid
+				return origin+ray*hi
+		t+=st
+	return null
 
 func tile_under_pointer() -> Vector2i:
 	if fly: return INVALID_TILE
@@ -276,7 +386,9 @@ func tile_under_pointer() -> Vector2i:
 				if hit!=null and origin.distance_squared_to(hit)<best:
 					target=entry[1]
 					best=origin.distance_squared_to(hit)
-		if target!=INVALID_TILE: return target
+		if target!=INVALID_TILE:
+			var terrain_hit=ground(mouse)
+			if terrain_hit==null or best<origin.distance_squared_to(terrain_hit): return target
 	var p=ground(mouse)
 	if p==null: return INVALID_TILE
 	return Vector2i(roundi(p.x),roundi(p.z))
@@ -301,8 +413,10 @@ func keep_in_city():
 	var edge:=maxi(map_size-1,0)
 	if fly:
 		camera.position=camera.position.clamp(Vector3(-3,0.12,-3),Vector3(edge+3,150,edge+3))
+		camera.position.y=maxf(camera.position.y,surface_height(camera.position.x,camera.position.z)+0.12)
 	else:
-		focus=focus.clamp(Vector3.ZERO,Vector3(edge,0,edge))
+		focus=focus.clamp(Vector3.ZERO,Vector3(edge,13.5,edge))
+		focus.y=surface_height(focus.x,focus.z)
 	_sync()
 
 func zoom_by(factor:float,cursor:bool):
@@ -332,27 +446,64 @@ func first_view_sprites() -> Array[String]:
 	return []
 
 func clear_chunks():
+	terrain_revision+=1
+	property_key=-1
+	terrain_marker_key=-1
 	for obj in animated_buildings.values(): obj.queue_free()
 	animated_buildings.clear()
 	for chunk:Dictionary in chunks.values(): chunk.node.queue_free()
 	chunks.clear()
 	pick_boxes.clear()
 
-func batch(groups:Dictionary,id:int,v:int,pos:Vector3,span:float,powered:=false,shore:=0,vacant:=false):
-	var key:=Vector2i(id,v)
+func batch(groups:Dictionary,id:int,v:int,pos:Vector3,span:float,powered:=false,shore:=0,vacant:=false,slope:=PackedInt32Array()):
+	var key:Variant=Vector2i(id,v)
+	if slope.size()==4 and (slope[0]!=0 or slope[1]!=0 or slope[2]!=0 or slope[3]!=0):
+		key=Vector2i(id,v) if id==21 else "%d:%d:%s"%[id,v,str(slope)]
+		if key is String and not slope_meshes.has(key):
+			var source:=models.get_mesh(id,v)
+			var arr:Array=source.surface_get_arrays(0)
+			var vertices:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+			var norms:PackedVector3Array=arr[Mesh.ARRAY_NORMAL]
+			for i in vertices.size():
+				var p:=vertices[i]
+				var h:=ReliefMesh.offset_at(slope,p.x,p.z)
+				vertices[i].y+=h
+				if absf(norms[i].y)>0.1:
+					var gx:=(ReliefMesh.offset_at(slope,p.x+0.002,p.z)-ReliefMesh.offset_at(slope,p.x-0.002,p.z))/0.004
+					var gz:=(ReliefMesh.offset_at(slope,p.x,p.z+0.002)-ReliefMesh.offset_at(slope,p.x,p.z-0.002))/0.004
+					norms[i]=(norms[i]-Vector3(gx,0,gz)*norms[i].y).normalized()
+			arr[Mesh.ARRAY_VERTEX]=vertices
+			arr[Mesh.ARRAY_NORMAL]=norms
+			var mesh:=ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr,[],{},source.surface_get_format(0)&(Mesh.ARRAY_FORMAT_CUSTOM_MASK<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
+			mesh.surface_set_material(0,source.surface_get_material(0))
+			slope_meshes[key]=mesh
 	if not groups.has(key): groups[key]=[]
 	groups[key].append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*span),pos),powered,shore,vacant])
 
 func refresh_chunk(key:Vector2i):
-	var data:PackedInt32Array=engine.scene_cells(Rect2i(key*CHUNK,Vector2i.ONE*CHUNK))
+	var area:=Rect2i(key*CHUNK,Vector2i.ONE*CHUNK)
+	var data:PackedInt32Array=engine.scene_cells(area)
+	var heights_area:=area.grow(1).intersection(Rect2i(0,0,map_size,map_size))
+	var heights:PackedInt32Array=engine.relief_cells(heights_area)
 	if chunks.has(key):
-		if chunks[key].data==data: return
+		if chunks[key].data==data and chunks[key].heights==heights: return
+		if chunks[key].heights!=heights:
+			terrain_revision+=1
+			coverage_key=0
+			overlay_hash=-1
+			terrain_marker_key=-1
 		chunks[key].node.queue_free()
 	var node:=Node3D.new()
 	add_child(node)
-	chunks[key]={"node":node,"data":data}
+	chunks[key]={"node":node,"data":data,"heights":heights}
 	var groups:={}
 	var boxes:=[]
+	var terrain_st:=SurfaceTool.new()
+	terrain_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var waterfall_st:=SurfaceTool.new()
+	waterfall_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var waterfall_count:=0
 	for i in range(0,data.size(),7):
 		var x:=data[i]
 		var z:=data[i+1]
@@ -361,23 +512,64 @@ func refresh_chunk(key:Vector2i):
 		var span:=data[i+4]
 		var flags:=data[i+5]
 		var mask:=data[i+6]
-		var pos:=Vector3(x,0,z)
-		var style:=absi(hash(Vector2i(x,z)))%4
+		var hi:=((z-heights_area.position.y)*heights_area.size.x+x-heights_area.position.x)*7
+		var h:=heights.slice(hi+1,hi+5)
+		if not is_relief():h=PackedInt32Array([0,0,0,0])
+		var tile:=Vector2i(x,z)
+		var pos:=Vector3(x,heights[hi]/1000.0 if is_relief() else 0.0,z)
+		var style:=absi(hash(tile))%4
+		var slope:=PackedInt32Array()
+		if is_relief():
+			for v in h:slope.append(v-int(pos.y*1000.0))
+			var q:=ReliefMesh.quad(x,z,h)
+			var rock:bool=(heights[hi+5]&16)!=0
+			var col:int=[0x88ac59,0x87a957,0x84a854,0x91b15e][style]
+			if terrain!=21:
+				ReliefMesh.top(terrain_st,q,models.paint(0xb0aa91 if terrain==42 else (0x9f8a62 if rock else col)))
+			var dirs:=[Vector2i(0,-1),Vector2i(1,0),Vector2i(0,1),Vector2i(-1,0)]
+			for edge in 4:
+				var other:Vector2i=tile+dirs[edge]
+				var a:Vector3=q[edge]
+				var b:Vector3=q[(edge+1)%4]
+				var lo_a:float=-0.16
+				var lo_b:float=-0.16
+				if heights_area.has_point(other):
+					var oi:=((other.y-heights_area.position.y)*heights_area.size.x+other.x-heights_area.position.x)*7+1
+					lo_a=heights[oi+(edge+3)%4]/1000.0
+					lo_b=heights[oi+(edge+2)%4]/1000.0
+				ReliefMesh.wall(terrain_st,a,b,lo_a,lo_b,models.paint(0x8a806e if rock else 0x846f58))
+				var bit:=1<<posmod(edge+3,4)
+				if (heights[hi+5]&bit)!=0:
+					# Slightly inset, animated sheet above the native waterfall cliff.
+					var outward:=Vector3(dirs[edge].x,0,dirs[edge].y)*0.012
+					_waterfall_face(waterfall_st,a+outward,b+outward,lo_a,lo_b)
+					waterfall_count+=1
+		if heights[hi+6]&16:
+			if not relief_lod:
+				batch(groups,117,0,pos,1.0)
+				for bit in 4:
+					if not (heights[hi+6]&(1<<bit)):continue
+					var dir:Vector2i=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP][bit]
+					var other:=tile+dir
+					var dy:=surface_height(other.x,other.y)-pos.y
+					_cable_span(node,pos,Vector3(other.x,pos.y+dy,other.y),1.0 if (heights[hi+6]&(1<<(bit+5))) else 0.5)
+
 		if terrain==21:
 			# One shared water surface per chunk; per-instance native shore mask.
 			batch(groups,21,0,pos,1.0,false,(flags>>8)&15)
-		else:batch(groups,42 if terrain==42 else 0,style,pos,1.0)
+		elif not is_relief():batch(groups,42 if terrain==42 else 0,style,pos,1.0)
 		if flags&8: batch(groups,1,0,pos,1.0)
 		if flags&2: batch(groups,61,15,pos+Vector3.UP*0.48,1.0)
 		if flags&4 and layer==2: batch(groups,60,15,pos+Vector3.UP*0.065,1.0)
 		if id in [0,21,35,42]: continue
 		if id in [7,9,11,46,47,48]:
-			batch(groups,id,mask,pos,1.0,bool(flags&128))
+			batch(groups,id,mask,pos,1.0,bool(flags&128),0,false,slope)
 			if id in [7,11,46,47] and flags&128:
 				batch(groups,409,0,pos+Vector3.UP*(engine.bridge_height_mm(Vector2i(x*1000,z*1000))/1000.0),1.0,true)
 			continue
 		if hide_buildings and id not in [1,34]: continue
 		if id in [43,44,45]:
+			if relief_lod:continue
 			if terrain==21: continue
 			batch(groups,id,style,pos,1.0)
 			continue
@@ -389,24 +581,63 @@ func refresh_chunk(key:Vector2i):
 			var bounds:=models.get_mesh(id,mask if id in [23,25] else 0).get_aabb()
 			boxes.append([AABB(pos+Vector3(-0.38,0,-0.38)*span,Vector3(0.76,bounds.size.y,0.76)*span),Vector2i(x,z)])
 	pick_boxes[key]=boxes
-	for kind:Vector2i in groups:
+	if is_relief() and not data.is_empty():
+		var ground_node:=MeshInstance3D.new()
+		ground_node.mesh=terrain_st.commit()
+		ground_node.material_override=models.mat
+		if ground_node.mesh.get_surface_count()>0:node.add_child(ground_node)
+		else:ground_node.free()
+	if waterfall_count>0:
+		var falls:=MeshInstance3D.new()
+		falls.mesh=waterfall_st.commit()
+		if waterfall_material==null:
+			waterfall_material=ShaderMaterial.new()
+			waterfall_material.shader=preload("res://shaders/terrain_waterfall.gdshader")
+		falls.material_override=waterfall_material
+		falls.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(falls)
+	for kind in groups:
 		var rows:Array=groups[kind]
 		var mm:=MultiMesh.new()
 		mm.transform_format=MultiMesh.TRANSFORM_3D
 		mm.use_colors=true
 		mm.use_custom_data=true
-		mm.mesh=models.get_mesh(kind.x,kind.y)
+		mm.mesh=slope_meshes[kind] if kind is String else models.get_mesh(kind.x,kind.y)
 		mm.instance_count=rows.size()
 		for i in rows.size():
 			mm.set_instance_transform(i,rows[i][0])
 			mm.set_instance_color(i,Color.WHITE)
-			mm.set_instance_custom_data(i,Color(float(rows[i][1]),float(rows[i][2])/15.0 if kind.x==21 else 0.0,float(rows[i][3]),1))
+			mm.set_instance_custom_data(i,Color(float(rows[i][1]),float(rows[i][2])/15.0 if kind is Vector2i and kind.x==21 else 0.0,float(rows[i][3]),1))
 		var mi:=MultiMeshInstance3D.new()
 		mi.multimesh=mm
-		if kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if kind is Vector2i and kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 
-const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/steam":316,"Actor/late-steam":317,"Actor/diesel":318,"Actor/rail-coach":319,"Actor/modern-coach":320,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Actor/coastal-bird":322,"Bluecar":300,"HorseTraffic":305}
+func _waterfall_face(st:SurfaceTool,a:Vector3,b:Vector3,lo_a:float,lo_b:float):
+	var c:=Vector3(b.x,lo_b,b.z)
+	var d:=Vector3(a.x,lo_a,a.z)
+	for i in [0,1,2,0,2,3]:
+		st.set_uv([Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)][i])
+		st.add_vertex([a,b,c,d][i])
+
+func _cable_span(node:Node3D,a:Vector3,b:Vector3,fraction:float):
+	var start:=a+Vector3.UP*1.45
+	var end:=a.lerp(b,fraction)+Vector3.UP*1.45
+	var mi:=MeshInstance3D.new()
+	var mesh:=CylinderMesh.new()
+	mesh.top_radius=0.012
+	mesh.bottom_radius=0.012
+	mesh.radial_segments=4
+	mesh.height=start.distance_to(end)
+	mi.mesh=mesh
+	var material:=StandardMaterial3D.new()
+	material.albedo_color=Color("#515453")
+	mi.material_override=material
+	mi.position=(start+end)*0.5
+	mi.quaternion=Quaternion(Vector3.UP,(end-start).normalized())
+	node.add_child(mi)
+
+const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/steam":316,"Actor/late-steam":317,"Actor/diesel":318,"Actor/rail-coach":319,"Actor/modern-coach":320,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Actor/coastal-bird":322,"Actor/cable-car":323,"Bluecar":300,"HorseTraffic":305}
 
 func _traffic(region:Rect2i,wide_region:Rect2i):
 	var records:PackedInt32Array=engine.render_tiles(region,hide_buildings,layer)
@@ -433,6 +664,7 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 			var py:=float(records[i+5])/64.0
 			var pos:=Vector3(records[i]+px-0.35,0.55+maxf(0,-py),records[i+1]-px-0.35)
 			if id==402: pos.y=0.14
+			pos.y+=surface_height(pos.x,pos.z)
 			_fx(fx,id,v,pos,1.0)
 			fx+=1
 			continue
@@ -460,7 +692,17 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 			pos.y=0.66+records[i+6]*0.18+sin(visual_time/450.0+records[i+6])*0.045
 		elif not boat and not elevated:
 			pos.y+=engine.bridge_height_mm(Vector2i(roundi(pos.x*1000),roundi(pos.z*1000)))/1000.0
-		if not boat and not bird and kind!=1:
+		pos.y+=surface_height(pos.x,pos.z)
+		if asset=="Actor/cable-car":
+			var a:=Vector2i(records[i],records[i+1])
+			# Recover segment endpoints from the projected native actor offset.
+			var delta:=Vector2(pos.x-a.x,pos.z-a.y)
+			var step:=Vector2i(roundi(signf(delta.x)),roundi(signf(delta.y)))
+			if absf(delta.x)>absf(delta.y):step.y=0
+			else:step.x=0
+			var b:=a+step
+			pos.y=lerpf(surface_height(a.x,a.y),surface_height(b.x,b.y),clampf(delta.length(),0,1))+1.12
+		if not boat and not bird and kind!=1 and asset!="Actor/cable-car":
 			if pedestrian: pos+=forward.cross(Vector3.UP)*0.40
 			elif not rail: pos+=forward.cross(Vector3.UP)*0.18
 		var priority:int=0 if rail or asset in ["Actor/firetruck","Actor/ambulance","Actor/policecar","Actor/pumpwagon","Actor/bus","Actor/train"] else 1
@@ -496,11 +738,12 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 			fx+=1
 		if row[5] and not row[7]:
 			# The wake stays within the boat's water parcel and does not cast a shadow.
-			_fx(fx,408,int(visual_time/140.0)%6,Vector3(pos.x,-0.014,pos.z),0.8 if id==315 else 0.55,row[3])
+			_fx(fx,408,int(visual_time/140.0)%6,Vector3(pos.x,surface_height(pos.x,pos.z)-0.014,pos.z),0.8 if id==315 else 0.55,row[3])
 			fx+=1
 		count+=1
 	for i in range(count,actors.size()): actors[i].hide()
 	fx=_holiday_and_aircraft(fx,region)
+	fx=_castle_visitor(fx,wide_region)
 	_update_power_badges(wide_region)
 	for i in range(fx,effects.size()):effects[i].hide()
 	_animate_buildings()
@@ -515,6 +758,19 @@ func _district_outline(a:Vector2i,b:Vector2i,col:Color):
 
 func _overlay(a:Vector2i,b:Vector2i,col:Color):
 	var tile:=MeshInstance3D.new()
+	if is_relief():
+		var tiles:Array[Vector2i]=[]
+		var inks:Array[Color]=[]
+		for z in range(a.y,b.y+1):
+			for x in range(a.x,b.x+1):
+				tiles.append(Vector2i(x,z))
+				inks.append(col)
+		tile.mesh=_colored_surface(tiles,inks,0.08)
+		tile.material_override=_marker_material(Color.WHITE)
+		tile.material_override.vertex_color_use_as_albedo=true
+		tile.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		overlays.add_child(tile)
+		return
 	tile.mesh=BoxMesh.new()
 	tile.material_override=_marker_material(col)
 	tile.scale=Vector3(b.x-a.x+1,0.018,b.y-a.y+1)
@@ -569,6 +825,7 @@ func advance_atmosphere(delta:float,immediate:=false):
 	# Snow remains a material/weather effect independent of camera projection.
 	env.fog_density=atmosphere_fog
 	env.fog_light_color=Color("#d5e3e5").lerp(env.background_color,0.32).lerp(Color("#758598"),atmosphere_storm*0.53).lerp(Color("#273955"),night)
+	models.mat.set_shader_parameter("relief_lighting",float(is_relief()))
 	models.mat.set_shader_parameter("dusk",night)
 	models.mat.set_shader_parameter("snow",atmosphere_snow)
 	models.mat.set_shader_parameter("wetness",atmosphere_wetness)
@@ -592,7 +849,7 @@ func update_view():
 	# Automatically skip fine normal waves/foam/rain detail at distant zoom.
 	var pixels_per_tile:=get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size) if camera.projection==Camera3D.PROJECTION_ORTHOGONAL else get_viewport().get_visible_rect().size.y/maxf(1.0,camera.position.distance_to(focus))
 	models.water_mat.set_shader_parameter("detail",1.0 if pixels_per_tile>=17.0 else 0.0)
-	var far_view:=not fly and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<=8.0 and is_instance_valid(overview)
+	var far_view:=not is_relief() and not fly and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<=8.0 and is_instance_valid(overview)
 	if distant_overview!=far_view:
 		distant_overview=far_view
 		clear_chunks()
@@ -606,7 +863,8 @@ func update_view():
 		# Preserve the readability of the simplified strategic map at extreme zoom.
 		overview.material_override.disable_fog=distant_overview
 		overview.material_override.albedo_color=Color.WHITE.lerp(Color("#c7d4df"),snow*0.4) if distant_overview else Color.WHITE
-	var flags:=int(hide_buildings)+layer*2
+	relief_lod=is_relief() and pixels_per_tile<=8.0
+	var flags:=int(hide_buildings)+layer*2+64*int(flat_planning)+128*int(relief_lod)
 	if last_flags!=flags:
 		clear_chunks()
 		last_flags=flags
@@ -615,6 +873,7 @@ func update_view():
 	var radius:=clampi(ceili(distance*1.9),40,74) if not fly else 52
 	if camera.projection==Camera3D.PROJECTION_ORTHOGONAL:
 		radius=clampi(ceili(4+camera.size*0.5*Vector2(view.x/view.y,1.0/sin(pitch)).length()),22,80)
+	if is_relief() and relief_lod:radius=mini(map_size,ceili(camera.size*1.7))
 	var center:=center_tile()
 	var region:=Rect2i(center-Vector2i.ONE*radius,Vector2i.ONE*(radius*2+1)).intersection(Rect2i(0,0,map_size,map_size))
 	if not distant_overview and (region!=last_region or (dirty and t-last_update>245) or chunks.is_empty()):
@@ -654,13 +913,30 @@ func update_view():
 				var tile:=Vector2i(deposits[i],deposits[i+1])
 				var ink:=Color(0.48,0.80,0.90,0.44) if survey_group==98 else (Color(1.0,0.61,0.19,0.48) if deposits[i+2] else Color(0.94,0.83,0.31,0.39))
 				_overlay(tile,tile,ink)
-	marker.visible=not route_marker.visible and not fly and hover.x>=1 and hover.y>=1 and hover.x<map_size-1 and hover.y<map_size-1
+	marker.visible=not route_marker.visible and not relief_route.visible and not fly and hover.x>=1 and hover.y>=1 and hover.x<map_size-1 and hover.y<map_size-1
 	if marker.visible:
-		var a:=hover if zone_start==INVALID_TILE else hover.min(zone_start)
-		var b:=hover+Vector2i.ONE*(footprint-1) if zone_start==INVALID_TILE else hover.max(zone_start)
+		var origin:=hover-Vector2i.ONE if centered_footprint else hover
+		var a:=origin if zone_start==INVALID_TILE else hover.min(zone_start)
+		var b:=origin+Vector2i.ONE*(footprint-1) if zone_start==INVALID_TILE else hover.max(zone_start)
 		marker.position=Vector3((a.x+b.x)*0.5,0.075,(a.y+b.y)*0.5)
 		marker.scale=Vector3(b.x-a.x+0.975,0.017,b.y-a.y+0.975)
 		marker.material_override.albedo_color=Color(DISTRICT_COLORS[zone_type],0.32) if zone_type>0 and can_place else (Color(0.19,0.88,0.13,0.42) if can_place else Color(1,0.24,0.14,0.48))
+		if is_relief():
+			var ink:Color=marker.material_override.albedo_color
+			var k:=hash([a,b,ink])
+			if terrain_marker_key!=k:
+				var tiles:Array[Vector2i]=[]
+				var inks:Array[Color]=[]
+				for z in range(maxi(0,a.y),mini(map_size-1,b.y)+1):
+					for x in range(maxi(0,a.x),mini(map_size-1,b.x)+1):
+						tiles.append(Vector2i(x,z))
+						inks.append(ink)
+				terrain_marker.mesh=_colored_surface(tiles,inks,0.105)
+				terrain_marker_key=k
+			terrain_marker.show()
+			marker.hide()
+			return
+	terrain_marker.hide()
 
 var property_view:=false
 var property_overlay:MeshInstance3D
@@ -675,6 +951,29 @@ func set_property_overlay(tex:Texture2D):
 		material.no_depth_test=false
 		material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		property_overlay.material_override=material
+	if is_relief():
+		var img:=tex.get_image()
+		var key:=hash([img.get_data(),terrain_revision])
+		if key!=property_key:
+			property_key=key
+			var tiles:Array[Vector2i]=[]
+			var inks:Array[Color]=[]
+			var region:=Rect2i(0,0,map_size,map_size)
+			for z in region.size.y:
+				for x in region.size.x:
+					var ink:=img.get_pixel(x,z)
+					if ink.a>0.001:
+						tiles.append(Vector2i(x,z))
+						inks.append(ink)
+			property_overlay.mesh=_colored_surface(tiles,inks,0.075) if not tiles.is_empty() else ArrayMesh.new()
+			property_overlay.position=Vector3.ZERO
+			property_overlay.material_override.albedo_texture=null
+			property_overlay.material_override.vertex_color_use_as_albedo=true
+		property_overlay.visible=property_view
+		return
+	property_key=-1
+	if not property_overlay.mesh is PlaneMesh:property_overlay.mesh=PlaneMesh.new()
+	property_overlay.material_override.vertex_color_use_as_albedo=false
 	property_overlay.material_override.albedo_texture=tex
 	property_overlay.mesh.size=Vector2.ONE*map_size
 	property_overlay.position=Vector3((map_size-1)*0.5,0.075,(map_size-1)*0.5)
@@ -723,7 +1022,7 @@ func _animate_buildings():
 				# when operating frames indicate an occupied/active park.
 				var phase:=int(visual_time / 100.0)%24 if (d[i+5]&64)!=0 else 0
 				obj.mesh=models.get_mesh(id,phase)
-				obj.position=Vector3(key.x+(span-1)*0.5,0,key.y+(span-1)*0.5)
+				obj.position=Vector3(key.x+(span-1)*0.5,surface_height(key.x,key.y),key.y+(span-1)*0.5)
 				obj.scale=Vector3.ONE*span
 				keep[key]=true
 	for key in animated_buildings.keys():
@@ -768,7 +1067,7 @@ func _update_power_badges(region:Rect2i):
 					power_badges.append(badge)
 				var span:=float(d[i+4])
 				var h:=models.get_mesh(d[i+3]).get_aabb().end.y*span
-				power_badges[count].position=Vector3(d[i]+(span-1)*0.5,h+0.20,d[i+1]+(span-1)*0.5)
+				power_badges[count].position=Vector3(d[i]+(span-1)*0.5,h+0.20+surface_height(d[i],d[i+1]),d[i+1]+(span-1)*0.5)
 				power_badges[count].show()
 				count+=1
 	for i in range(count,power_badges.size()):power_badges[i].hide()
@@ -782,7 +1081,7 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 			var p:=Vector2i(d[i],d[i+1])
 			if not region.has_point(p):continue
 			var span:=float(d[i+4])
-			var pos:=Vector3(p.x+(span-1)*0.5,0,p.y+(span-1)*0.5)
+			var pos:=Vector3(p.x+(span-1)*0.5,surface_height(p.x,p.y),p.y+(span-1)*0.5)
 			if id==26:
 				var playing:=people_visible and atmosphere_darkness<0.46 and (d[i+5]&64)!=0
 				_fx(fx,421,int(visual_time/90.0)%24 if playing else 24,pos+Vector3(-0.29,0.035,0.34)*span,span)
@@ -848,4 +1147,28 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 				var plane:=pos+Vector3(cos(a)*7.0,1.0+(1.0-cos(a))*1.8,sin(a)*7.0)
 				_fx(fx,405,0,plane,1.0,-a-PI/2)
 				fx+=1
+	return fx
+
+# Native midnight mystery: one visitor, never a decorative random event.
+func _castle_visitor(fx:int,region:Rect2i)->int:
+	if hide_buildings or not people_visible or atmosphere_darkness<0.60 or castle_tile==INVALID_TILE or castle_visit==INVALID_TILE:return fx
+	var t:=fposmod(visual_time,30000.0)/1000.0
+	if t>=22.0:return fx
+	var home:Dictionary=engine.inspect_tile(castle_visit)
+	var castle:Dictionary=engine.inspect_tile(castle_tile)
+	if int(home.get("residents",0))<=0 or castle.get("id",0)!=114:return fx
+	var span:=float(home.get("size",2))
+	var door:=Vector3(castle_visit.x+(span-1)*0.5,surface_height(castle_visit.x,castle_visit.y)+0.04,castle_visit.y+span-0.48)
+	var start:=Vector3(castle_tile.x+2,surface_height(castle_tile.x,castle_tile.y)+2.8,castle_tile.y+2)
+	if t>=8.0 and t<14.0:
+		if region.has_point(castle_visit):
+			_fx(fx,424,int(t*12)%8,door,1.0,PI)
+			return fx+1
+		return fx
+	var f:=t/8.0 if t<8.0 else 1.0-(t-14.0)/8.0
+	var pos:=start.lerp(door,f)
+	pos.y=maxf(pos.y,surface_height(pos.x,pos.z)+0.45)+sin(f*PI)*0.85
+	if region.has_point(Vector2i(roundi(pos.x),roundi(pos.z))):
+		_fx(fx,423,int(t*18)%8,pos,1.0,atan2(start.z-door.z,door.x-start.x)+(PI if t>=14.0 else 0.0))
+		return fx+1
 	return fx

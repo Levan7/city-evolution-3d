@@ -4,11 +4,13 @@ extends Control
 
 var camera:Camera3D
 var parcel:Rect2
+var terrain:Node
 const GOLD:=Color("#ffd158")
 const INK:=Color("#452e18")
 
-func mark(view:Camera3D,origin:Vector2i,width:int):
+func mark(view:Camera3D,origin:Vector2i,width:int,map:Node=null):
 	camera=view
+	terrain=map
 	parcel=Rect2(Vector2(origin)-Vector2.ONE*0.5,Vector2.ONE*width)
 	show()
 	queue_redraw()
@@ -21,6 +23,9 @@ func _draw():
 	var points:=PackedVector2Array()
 	for corner:Vector2 in [parcel.position,Vector2(parcel.end.x,parcel.position.y),parcel.end,Vector2(parcel.position.x,parcel.end.y),parcel.position]:
 		var world:=Vector3(corner.x,0.06,corner.y)
+		if is_instance_valid(terrain):
+			var sample:=corner.lerp(parcel.get_center(),0.001)
+			world.y+=terrain.surface_height(sample.x,sample.y)
 		if camera.is_position_behind(world):return
 		points.append(camera.unproject_position(world))
 	draw_polyline(points,INK,5,true)

@@ -10,6 +10,7 @@ inline int facilityUpkeep(int group) {
         case GROUP_RAIL_STATION: return 35;
         case GROUP_METRO_STATION: return 40;
         case GROUP_ELEVATED_STATION: return 45;
+        case GROUP_CABLE_STATION: return 28;
         case GROUP_LARGE_WAREHOUSE: return 18;
         case GROUP_WAREHOUSE: return 6;
         case GROUP_DELIVERY_HUB: return 3;

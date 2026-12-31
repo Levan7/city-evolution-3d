@@ -34,7 +34,14 @@ typedef struct _CitySettings city_settings;
 struct _CitySettings {
   bool with_village = false;
   bool without_trees = false;
+  bool natural_relief = false;
+  int relief_level = 3; // rolling, mountainous, alpine
+  bool supernatural = false;
+  unsigned terrain_seed = 0;
 };
+
+// Seed both random streams before generating a user-selected world.
+void seedWorldGeneration(unsigned seed);
 
 // Completely clear, flat buildable land; no placed constructions or trees.
 std::unique_ptr<World> new_barren_city(int mapSize);

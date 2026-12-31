@@ -50,6 +50,7 @@ uniform sampler2D redroof_texture : repeat_enable, filter_linear_mipmap;
 uniform sampler2D lamp_field : repeat_disable, filter_linear;
 uniform float lamp_extent = 1.0;
 uniform float lamp_strength = 0.0;
+uniform float relief_lighting = 0.0;
 uniform float dusk = 0.0;
 uniform float holiday_glow = 0.0;
 uniform float wetness = 0.0;
@@ -62,7 +63,9 @@ varying vec3 wp;
 varying float powered;
 varying float vacant;
 varying float house_seed;
+varying float model_base;
 void vertex(){
+	model_base = MODEL_MATRIX[3].y;
 	powered = INSTANCE_CUSTOM.r;
 	vacant = INSTANCE_CUSTOM.b;
 	house_seed = fract(sin(dot(MODEL_MATRIX[3].xz,vec2(12.9898,78.233)))*43758.5453);
@@ -208,9 +211,10 @@ void fragment(){
 
 	tint=clamp(tint,vec3(0.0),vec3(0.94));
 	ALBEDO=OUTPUT_IS_SRGB ? tint : srgb_to_linear(tint);
-	if(lamp_strength>0.001 && wp.y<2.1){
+	float lamp_y=relief_lighting>0.5 ? (pigment.a>0.90 || abs(pigment.a-0.205)<0.005 ? 0.0 : max(0.0,wp.y-model_base)) : wp.y;
+	if(lamp_strength>0.001 && lamp_y<2.1){
 		vec3 lamps=texture(lamp_field,(wp.xz+vec2(0.5))/lamp_extent).rgb;
-		float falloff=1.0-smoothstep(0.42,2.1,wp.y);
+		float falloff=1.0-smoothstep(0.42,2.1,lamp_y);
 		vec3 lit=tint*lamps*lamp_strength*falloff*0.95;
 		EMISSION=OUTPUT_IS_SRGB ? lit : srgb_to_linear(lit);
 	}
@@ -1661,7 +1665,20 @@ func holiday_string(a:Vector3,b:Vector3,sag:float,count:int,style:int):
 		prev=at
 
 func effect_model(id:int,v:int):
-	if id==421:
+	if id==423:
+		var flap:=sin(v*TAU/8.0)*0.085
+		box(0,0,0,0.054,0.043,0.045,0x302237)
+		for side in [-1,1]:
+			var root:=Vector3(0,0.024,side*0.018)
+			var tip:=Vector3(-0.035,flap,side*0.155)
+			var mid:=Vector3(-0.092,flap*0.5,side*0.077)
+			face(root,tip,mid,Vector3(-0.055,0,side*0.018),0x36263f)
+			face(Vector3(-0.055,0,side*0.018),mid,tip,root,0x36263f)
+	elif id==424:
+		round_part(0,0,0,0.116,0.10,0.215,0x302237,7)
+		round_part(0,0,0.215,0.050,0.051,0.050,0xc5b7a8,7)
+		rod(Vector3(0.02,0.17,0.038),Vector3(0.02,0.17+0.012*sin(v*TAU/8.0),0.12),0.022,0x754951)
+	elif id==421:
 		# School swing, with a seated rider on the moving ropes. Variant 24
 		# represents a parked empty swing when school is closed.
 		var pivot:=Vector3(0,0.17,0)
@@ -2031,6 +2048,52 @@ func get_mesh(id:int,variant:=0) -> ArrayMesh:
 	elif id in [62,107,108,109,110,207]:
 		landmark(id)
 	elif id in [111,112,113]:tourism(id)
+	elif id==114:
+		# Private mountain castle: stone curtain walls, keep and pointed towers.
+		plot()
+		box(0,0,0.03,0.78,0.78,0.28,0xaaa294)
+		box(0,-0.12,0.31,0.38,0.38,0.31,0xc4b6a2)
+		roof(0,-0.12,0.62,0.44,0.44,0.20,SLATE,0.0)
+		for x in [-0.32,0.32]:
+			for z in [-0.32,0.32]:
+				round_part(x,z,0.035,0.13,0.12,0.49,0xb8aa93,10)
+				round_part(x,z,0.525,0.145,0.0,0.23,SLATE,10)
+				box(x,z+0.116,0.35,0.045,0.013,0.105,WINDOW)
+		for x in [-0.22,0.0,0.22]:
+			box(x,0.395,0.23,0.055,0.012,0.07,WINDOW)
+			box(x,0.38,0.312,0.09,0.09,0.055,0xaaa294)
+		box(0,0.402,0.04,0.16,0.028,0.19,OAK)
+		box(0,0.46,0.015,0.19,0.11,0.025,PATH)
+	elif id==115:
+		plot()
+		box(0,-0.20,0.025,0.68,0.33,0.19,0xe7d7b1)
+		roof(0,-0.20,0.215,0.73,0.38,0.10,TERRACOTTA)
+		for x in [-0.23,0,0.23]:
+			box(x,-0.026,0.085,0.12,0.015,0.085,WINDOW)
+		box(0.04,0.22,0.025,0.60,0.30,0.015,PATH)
+		round_part(0.09,0.24,0.042,0.16,0.16,0.015,0x3c66a5,12)
+		for x in [-0.30,0.30]:
+			box(x,0.28,0.045,0.08,0.15,0.025,0xe1c397)
+			tree(x,-0.02,0.37,1)
+	elif id==116:
+		plot()
+		box(0,0,0.03,0.76,0.63,0.21,0xc4baa2)
+		box(0,0,0.24,0.82,0.68,0.065,SLATE)
+		box(0,0.345,0.09,0.40,0.015,0.12,WINDOW)
+		for x in [-0.28,0.28]:
+			box(x,0.04,0.31,0.045,0.045,0.42,0x5b5b58)
+		box(0,0.04,0.70,0.64,0.095,0.055,0x676d70)
+	elif id==117:
+		box(0,0,0,0.105,0.105,1.45,0x686b69)
+		box(0,0,1.40,0.35,0.09,0.07,0x555a5b)
+		box(0,0,0,0.26,0.26,0.065,0xaba698)
+	elif id==323:
+		box(0,0,0.01,0.24,0.18,0.16,0xb5553c)
+		box(0,0,0.17,0.19,0.14,0.035,0x52565b)
+		box(0,0,0.205,0.022,0.022,0.125,0x676d70)
+		for side in [-1,1]:
+			box(0,side*0.092,0.064,0.18,0.009,0.078,WINDOW)
+			box(side*0.122,0,0.064,0.009,0.12,0.078,WINDOW)
 	elif id==80:
 		box(0,0,0,1,1,0.02,0x8e965b)
 		for x in [-0.345,-0.115,0.115,0.345]:
