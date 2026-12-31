@@ -5,29 +5,30 @@
 City Evolution 3D is the Godot-powered edition of [City Evolution](https://github.com/Levan7/city-evolution), a free and open-source city-building simulation. It combines the native C++ simulation with fully three-dimensional buildings, a freely movable camera, evolving transport, dynamic weather and seasonal city life.
 
 [![Desktop builds](https://github.com/Levan7/city-evolution-3d/actions/workflows/desktop.yml/badge.svg)](https://github.com/Levan7/city-evolution-3d/actions/workflows/desktop.yml)
-[![Development version](https://img.shields.io/badge/Preview%2041-Alpha%2011.1-2a7774)](https://github.com/Levan7/city-evolution-3d/releases)
+[![Current prerelease](https://img.shields.io/badge/Preview%2041-Alpha%2011.1-2a7774)](https://github.com/Levan7/city-evolution-3d/releases)
 [![Support on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b)](https://ko-fi.com/levan4kgaming)
 
 ## Download
 
-**[Current prerelease: Preview 40 — Alpha 10.2 | Living & Illuminated Cities](https://github.com/Levan7/city-evolution-3d/releases/tag/v0.40.0-godot3d.10.2).** Both Windows and Linux packages passed the desktop build workflow.
+**[Current prerelease: Preview 41 — Alpha 11.1 | Smooth Mountains & Performance](https://github.com/Levan7/city-evolution-3d/releases/tag/v0.41.1-godot3d.11.1).** Both Windows and Linux packages passed the desktop build workflow.
 
 | Platform | Package |
 | --- | --- |
-| Linux x86-64 | [AppImage build](https://github.com/Levan7/city-evolution-3d/releases/download/v0.40.0-godot3d.10.2/CityEvolution-40-Godot3D-Alpha10.2-Linux-AppImage.zip) |
-| Windows x86-64 | [Portable ZIP build](https://github.com/Levan7/city-evolution-3d/releases/download/v0.40.0-godot3d.10.2/CityEvolution-40-Godot3D-Alpha10.2-Windows.zip) |
+| Linux x86-64 | [AppImage build](https://github.com/Levan7/city-evolution-3d/releases/download/v0.41.1-godot3d.11.1/CityEvolution-41-Godot3D-Alpha11.1-Linux-AppImage.zip) |
+| Windows x86-64 | [Portable ZIP build](https://github.com/Levan7/city-evolution-3d/releases/download/v0.41.1-godot3d.11.1/CityEvolution-41-Godot3D-Alpha11.1-Windows.zip) |
 
-See [Releases](https://github.com/Levan7/city-evolution-3d/releases) for published packages and release history, or the [successful Alpha 10.2 Actions run](https://github.com/Levan7/city-evolution-3d/actions/runs/52568012442) for the CI artifacts and diagnostics. Both desktop ZIPs are attached directly to the prerelease, and their SHA-256 digests match the CI artifacts.
+See [Releases](https://github.com/Levan7/city-evolution-3d/releases) for published packages and release history, or the [successful Alpha 11.1 Actions run](https://github.com/Levan7/city-evolution-3d/actions/runs/53036468050) for the CI artifacts and diagnostics. Both desktop ZIPs are attached directly to the prerelease, and their SHA-256 digests match the CI artifacts.
 
 This is an **alpha / prerelease** edition. OpenGL is the reference renderer; experimental Vulkan may differ in appearance or performance. Keep a backup of your city saves.
 
 ## What's new in Preview 41
 
-### Alpha 11.1 — Smooth Mountains (development candidate)
+### Alpha 11.1 — Smooth Mountains & Performance
 
 - Woodlands now follow a continuous, smoothly shaded terrain surface instead of forming individual stepped platforms. Native construction levels, water, grading and existing saves are preserved.
 - Native indexed mesh generation, independent ground/scenery caches, visible-first chunk updates and a per-update relief rebuild budget reduce CPU spikes. Animation-only ticks no longer rescan static terrain.
 - First acknowledged notifications are fully laid out before display; their textures are preloaded, and VSync is explicitly enabled. Hardware/compositor confirmation is still needed.
+- In a fixed 150 × 150 alpine benchmark, median full terrain refresh decreased from 48.10 ms to 17.87 ms (about 63% lower CPU time); ground and waterfall triangles decreased by about 37%. These are CPU/geometry measurements, not a guaranteed FPS increase.
 - See [Alpha 11.1 development and benchmark notes](docs/PREVIEW41-ALPHA11.1.md).
 
 ### Alpha 11 — Hills & Legends
@@ -40,7 +41,7 @@ This is an **alpha / prerelease** edition. OpenGL is the reference renderer; exp
 
 ## What's new in Preview 40
 
-### Alpha 10.3 — Living Coasts & Bridges (development)
+### Alpha 10.3 — Living Coasts & Bridges
 
 - Integrated the 2D Preview 40 Hotfix 1 economy and city-services changes: low-volume goods delivery, market staffing and trade permissions, faster workshop recovery, and police construction on credit after unlocking.
 - The City Times separates current problems with clickable locations, monthly city history and incident reports.
@@ -96,14 +97,14 @@ The 3D edition shares City Evolution's native simulation; it is not a separate s
 Download and extract the AppImage artifact. Make the AppImage executable and launch it:
 
 ```sh
-chmod +x CityEvolution-40-Godot3D-Alpha10.2-Linux-x86_64.AppImage
-./CityEvolution-40-Godot3D-Alpha10.2-Linux-x86_64.AppImage
+chmod +x CityEvolution-41-Godot3D-Alpha11.1-Linux-x86_64.AppImage
+./CityEvolution-41-Godot3D-Alpha11.1-Linux-x86_64.AppImage
 ```
 
 If FUSE is unavailable, use `--appimage-extract-and-run`. The launcher automatically selects Wayland when appropriate. To force X11:
 
 ```sh
-CE_DISPLAY_DRIVER=x11 ./CityEvolution-40-Godot3D-Alpha10.2-Linux-x86_64.AppImage
+CE_DISPLAY_DRIVER=x11 ./CityEvolution-41-Godot3D-Alpha11.1-Linux-x86_64.AppImage
 ```
 
 ### Windows
@@ -173,7 +174,7 @@ godot --headless --path game -s alpha101_test.gd
 
 ## Development status
 
-Alpha 10.2 passed the Windows and Linux desktop CI jobs. Local regression testing included the electricity-warning hotfix, Preview 40 tourism, earlier weather/lighting, rail and building features. Headless tests and package startup checks do not guarantee visual parity, performance or audio behavior on every GPU and operating system.
+Alpha 11.1 passed the Windows and Linux desktop CI jobs, including required OpenGL alpine terrain and first-notification checks. All 21 local Godot regression scripts and six native simulation test suites passed. The optional software Vulkan comparison reported an error; OpenGL remains the reference renderer. Headless tests and package startup checks do not guarantee visual parity, performance or audio behavior on every GPU and operating system.
 
 Known limitations include differences between 2D and 3D interfaces, remaining model and animation improvements, experimental Vulkan rendering, and the need for broader long-running economic and save-compatibility tests. Report bugs with your operating system, renderer, game version, screenshots and (when possible) a copy of the affected city save.
 
