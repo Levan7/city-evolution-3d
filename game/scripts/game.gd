@@ -275,7 +275,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 41   ·   3D Alpha 11",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 41   ·   3D Alpha 11.1",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -1308,7 +1308,9 @@ func _process(delta: float) -> void:
 			_notice(error)
 		stats = engine.snapshot()
 		_apply_sky()
-		map.mark_dirty()
+		# Animation-only ticks advance actors, not the static city geometry.
+		# Actual simulation days and editing tools request a terrain refresh.
+		if days>0:map.mark_dirty()
 		if map.show_districts and days > 0:
 			map.districts = engine.districts()
 		if days > 0:
@@ -1668,6 +1670,10 @@ func _use_tool(tile: Vector2i, id: int, quiet := false) -> void:
 
 # Independent of the status line, which hover help and simulation ticks replace.
 var announced_buildings:Dictionary={}
+const NOTIFICATION_SKINS:={
+	"yesbutton":[preload("res://assets/images/gui/dialogs/yesbutton.png"),preload("res://assets/images/gui/dialogs/yesbutton-hover.png"),preload("res://assets/images/gui/dialogs/yesbutton-clicked.png")],
+	"nobutton":[preload("res://assets/images/gui/dialogs/nobutton.png"),preload("res://assets/images/gui/dialogs/nobutton-hover.png"),preload("res://assets/images/gui/dialogs/nobutton-clicked.png")]
+}
 var modal_alerts:Array[Dictionary]=[]
 var alerts:Array[String]=[]
 var recent_alerts:Array[String]=[]
@@ -1698,10 +1704,10 @@ func _notification_button(panel:Control,caption:String,rect:Rect2,action:Callabl
 	var b:=UI.button(caption,action)
 	if caption in ["OK","Later","Launch now"]:
 		var stem:="nobutton" if caption=="Later" else "yesbutton"
-		for state in ["normal","hover","pressed"]:
-			var suffix:="" if state=="normal" else ("-hover" if state=="hover" else "-clicked")
+		for i in 3:
+			var state:String=["normal","hover","pressed"][i]
 			var style:=StyleBoxTexture.new()
-			style.texture=load("res://assets/images/gui/dialogs/"+stem+suffix+".png")
+			style.texture=NOTIFICATION_SKINS[stem][i]
 			b.add_theme_stylebox_override(state,style)
 	else:
 		for state in ["normal","hover","pressed"]:
@@ -1710,11 +1716,23 @@ func _notification_button(panel:Control,caption:String,rect:Rect2,action:Callabl
 	return b
 
 func _show_modal_alert(event:Dictionary):
+	# End any in-progress editing gesture before drawing an acknowledged
+	# modal, and prevent a stale selection preview from flashing beneath it.
+	_cancel_route()
+	pan_held=false
+	orbit_held=false
+	held_tile=INVALID_TILE
+	drag_tile=INVALID_TILE
+	map.hover=INVALID_TILE
 	_begin_window(event.title)
 	modal.set_meta("notification",true)
 	tick_accumulator=0.0
 	var panel:=Panel.new()
 	panel.name="Notification"
+	# Assemble and size the popup offscreen; reveal it once the complete
+	# layout is ready, rather than painting its first, unlaid-out frame.
+	panel.hide()
+	panel.clip_contents=true
 	panel.add_theme_stylebox_override("panel",UI.box(Color("#14252d"),Color("#233840"),4,0))
 	modal.add_child(panel)
 	panel.size=Vector2(700,540)
@@ -1756,6 +1774,11 @@ func _show_modal_alert(event:Dictionary):
 		_notification_button(panel,"OK",Rect2(385,493,100,30),_close_modal)
 	else:
 		_notification_button(panel,"OK",Rect2(300,493,100,30),_close_modal)
+	var reveal:=func():
+		if not is_instance_valid(panel) or not is_instance_valid(bounds) or modal!=bounds:return
+		fit.call()
+		panel.show()
+	reveal.call_deferred()
 	_effect("Click.wav",-10.0)
 
 func _collect_alerts():

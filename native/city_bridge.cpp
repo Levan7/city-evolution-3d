@@ -290,6 +290,7 @@ public:
         ClassDB::bind<&CityEvolutionEngine::new_world>("new_city", &CityEvolutionEngine::new_world);
         ClassDB::bind<&CityEvolutionEngine::new_world_relief>("new_city_relief", &CityEvolutionEngine::new_world_relief);
         ClassDB::bind<&CityEvolutionEngine::relief_cells>("relief_cells", &CityEvolutionEngine::relief_cells);
+        ClassDB::bind<&CityEvolutionEngine::relief_mesh>("relief_mesh", &CityEvolutionEngine::relief_mesh);
         ClassDB::bind<&CityEvolutionEngine::terrain_height_mm>("terrain_height_mm", &CityEvolutionEngine::terrain_height_mm);
         ClassDB::bind<&CityEvolutionEngine::grade_routes>("grade_routes", &CityEvolutionEngine::grade_routes);
         ClassDB::bind<&CityEvolutionEngine::load_city>("load_city", &CityEvolutionEngine::load_city);
@@ -945,11 +946,32 @@ public:
 
     // Elevation is deliberately separate from the historical hydrology altitude.
     static constexpr float relief_scale=420.0f;
+    // 3D presentation only: forest and open terrain share grid corners.
+    // The 2D terrain rules, stored integer levels and graded infrastructure
+    // remain untouched. Water, roads and occupied sites retain native surfaces.
+    static bool natural_visual_ground(const Map& map, MapPoint p) {
+        return map.is_visible(p) && map(p)->is_bare() && GROUP_IS_BARE(map(p)->getGroup());
+    }
+    static std::array<float,4> visual_surface_levels(const Map& map, MapPoint p) {
+        if(!natural_visual_ground(map,p)) return Terrain::surfaceLevels(map,p);
+        std::array<float,4> levels{};
+        const MapPoint corners[]={p,p.e(),p.e().s(),p.s()};
+        for(int i=0;i<4;++i) {
+            const auto c=corners[i];
+            float sum=0; int count=0;
+            for(auto q:{c,c.w(),c.nw(),c.n()}) {
+                if(!natural_visual_ground(map,q)) continue;
+                sum+=map(q)->relief; ++count;
+            }
+            levels[i]=count?sum/count:map(p)->relief;
+        }
+        return levels;
+    }
     int terrain_height_mm(Vector2i mm) const {
         if(!world||!world->map.reliefEnabled) return 0;
         const MapPoint p(int(std::floor(mm.x/1000.0+0.5)),int(std::floor(mm.y/1000.0+0.5)));
         if(!world->map.is_inside(p)) return 0;
-        const auto h=Terrain::surfaceLevels(world->map,p);
+        const auto h=visual_surface_levels(world->map,p);
         float u=(mm.x-p.x*1000+500)/1000.f,v=(mm.y-p.y*1000+500)/1000.f;
         return int(relief_scale*(u>=v?(1-u)*h[0]+(u-v)*h[1]+v*h[2]:(1-v)*h[0]+u*h[2]+(v-u)*h[3]));
     }
@@ -958,10 +980,36 @@ public:
         if(!world) return out;
         const int n=world->map.len();
         const auto area=region.intersection({0,0,n,n});
+        out.reserve(area.size.x*area.size.y*7);
+        // Cache the raw centres and natural-ground classification once for
+        // this snapshot, rather than repeating map lookups at every corner.
+        const auto halo=Rect2i(area.position.x-1,area.position.y-1,area.size.x+2,area.size.y+2).intersection({0,0,n,n});
+        struct Sample {int level=0;bool natural=false;};
+        std::vector<Sample> samples(halo.size.x*halo.size.y);
+        const auto index=[&](int x,int y){return (y-halo.position.y)*halo.size.x+x-halo.position.x;};
+        if(world->map.reliefEnabled)for(int y=halo.position.y;y<halo.get_end().y;++y)
+        for(int x=halo.position.x;x<halo.get_end().x;++x) {
+            const MapPoint p(x,y);
+            samples[index(x,y)]={world->map(p)->relief,natural_visual_ground(world->map,p)};
+        }
         for(int y=area.position.y;y<area.get_end().y;++y)
         for(int x=area.position.x;x<area.get_end().x;++x) {
             const MapPoint p(x,y);
-            const auto h=world->map.reliefEnabled?Terrain::surfaceLevels(world->map,p):std::array<float,4>{};
+            std::array<float,4> h{};
+            const bool natural=world->map.reliefEnabled&&samples[index(x,y)].natural;
+            if(natural) {
+                const int cx[]={0,1,1,0},cy[]={0,0,1,1};
+                for(int i=0;i<4;++i) {
+                    float sum=0;int count=0;
+                    for(int j=0;j<4;++j) {
+                        const int xx=x+cx[i]+j%2-1,yy=y+cy[i]+j/2-1;
+                        if(!halo.has_point({xx,yy}))continue;
+                        const auto q=samples[index(xx,yy)];
+                        if(q.natural){sum+=q.level;++count;}
+                    }
+                    h[i]=count?sum/count:samples[index(x,y)].level;
+                }
+            }else if(world->map.reliefEnabled)h=Terrain::surfaceLevels(world->map,p);
             int falls=0,cable=0,bit=1;
             if(world->transit.cables.count(y*n+x)) cable=16;
             for(auto q:{p.e(),p.s(),p.w(),p.n()}) {
@@ -974,9 +1022,103 @@ public:
                 bit<<=1;
             }
             if(world->map.reliefEnabled&&Terrain::cascadeBank(world->map,p)) falls|=16;
+            if(natural) falls|=32;
             out.insert(out.end(),{int(world->map(p)->relief*relief_scale),int(h[0]*relief_scale),int(h[1]*relief_scale),int(h[2]*relief_scale),int(h[3]*relief_scale),falls,cable});
         }
         return out;
+    }
+    // CPU-only packed mesh buffers. Keep mesh creation/upload in Godot on
+    // the main thread; the heavy per-tile geometry work is native.
+    Dictionary relief_mesh(Rect2i region) const {
+        Dictionary result;
+        PackedVector3Array verts,normals,fallVerts;
+        PackedVector2Array uv,uv2,fallUV;
+        PackedInt32Array indices;
+        if(!world || !world->map.reliefEnabled) return result;
+        const int n=world->map.len();
+        const auto area=region.intersection({0,0,n,n});
+        const auto halo=Rect2i(area.position.x-1,area.position.y-1,area.size.x+2,area.size.y+2).intersection({0,0,n,n});
+        const auto heights=relief_cells(halo);
+        const auto off=[&](int x,int y){return ((y-halo.position.y)*halo.size.x+x-halo.position.x)*7;};
+        const auto cell=[&](int x,int y,int k){return heights[off(x,y)+k]*.001f;};
+        const auto sub=[](Float3 a,Float3 b){return Float3{a.x-b.x,a.y-b.y,a.z-b.z};};
+        const auto norm=[](Float3 v){
+            const float len=std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
+            return len>1e-7f?Float3{v.x/len,v.y/len,v.z/len}:Float3{0,1,0};
+        };
+        const auto cross=[](Float3 a,Float3 b){return Float3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+        const auto smooth_normal=[&](int x,int y){
+            float h[4]={}; int valid=0,count=0; float sum=0;
+            for(int j=0;j<4;++j) {
+                const int xx=x+j%2-1, yy=y+j/2-1;
+                if(!halo.has_point({xx,yy}) || !(heights[off(xx,yy)+5]&32))continue;
+                h[j]=cell(xx,yy,0);sum+=h[j];valid|=1<<j;++count;
+            }
+            if(!count)return Float3{0,1,0};
+            for(int j=0;j<4;++j)if(!(valid&(1<<j)))h[j]=sum/count;
+            return norm({(h[0]+h[2]-h[1]-h[3])*.5f,1,(h[0]+h[1]-h[2]-h[3])*.5f});
+        };
+        const auto vertex=[&](Float3 p,Float3 normal,unsigned pigment,float tag){
+            verts.append(p);normals.append(normal);
+            uv.append({float((pigment>>16)&255)/255.f,float((pigment>>8)&255)/255.f});
+            uv2.append({float(pigment&255)/255.f,tag});
+        };
+        const auto triangle=[&](Float3 a,Float3 b,Float3 c,unsigned pigment,float tag){
+            const auto v=cross(sub(c,a),sub(b,a));
+            if(v.x*v.x+v.y*v.y+v.z*v.z<1e-12f)return;
+            const auto normal=norm(v);
+            const int base=int(verts.size());
+            vertex(a,normal,pigment,tag);vertex(b,normal,pigment,tag);vertex(c,normal,pigment,tag);
+            indices.insert(indices.end(),{base,base+1,base+2});
+        };
+        const int dx[]={0,1,0,-1},dz[]={-1,0,1,0};
+        const int cx[]={0,1,1,0},cz[]={0,0,1,1};
+        const unsigned greens[]={0x88ac59,0x87a957,0x84a854,0x91b15e};
+        verts.reserve(area.size.x*area.size.y*4);
+        normals.reserve(verts.capacity());uv.reserve(verts.capacity());uv2.reserve(verts.capacity());
+        indices.reserve(area.size.x*area.size.y*6);
+        for(int z=area.position.y;z<area.get_end().y;++z)
+        for(int x=area.position.x;x<area.get_end().x;++x) {
+            const auto* t=world->map(MapPoint(x,z));
+            const int flags=heights[off(x,z)+5];
+            Float3 q[4];
+            for(int i=0;i<4;++i)q[i]={x+cx[i]-.5f,cell(x,z,i+1),z+cz[i]-.5f};
+            const bool rock=flags&16, natural=flags&32;
+            unsigned seed=unsigned(x)*73856093u^unsigned(z)*19349663u;
+            seed^=seed>>16;seed*=0x7feb352du;seed^=seed>>15;
+            const unsigned color=t->group==GROUP_DESERT?0xb0aa91:rock?0x9f8a62:greens[seed&3];
+            const float tag=t->group==GROUP_DESERT?.205f:rock?.27f:.93f;
+            if(!t->is_water()) {
+                if(natural) {
+                    const int base=int(verts.size());
+                    for(int i=0;i<4;++i)vertex(q[i],smooth_normal(x+cx[i],z+cz[i]),color,tag);
+                    indices.insert(indices.end(),{base,base+1,base+2,base,base+2,base+3});
+                }else{
+                    triangle(q[0],q[1],q[2],color,tag);triangle(q[0],q[2],q[3],color,tag);
+                }
+            }
+            for(int edge=0;edge<4;++edge) {
+                const int xx=x+dx[edge],zz=z+dz[edge];
+                auto a=q[edge],b=q[(edge+1)%4];
+                const float la=halo.has_point({xx,zz})?cell(xx,zz,1+(edge+3)%4):-.16f;
+                const float lb=halo.has_point({xx,zz})?cell(xx,zz,1+(edge+2)%4):-.16f;
+                if(a.y>la+.0001f||b.y>lb+.0001f) {
+                    const Float3 aa{a.x,std::min(a.y,la),a.z},bb{b.x,std::min(b.y,lb),b.z};
+                    const unsigned wall=rock?0x8a806e:0x846f58;
+                    triangle(b,a,aa,wall,1);triangle(b,aa,bb,wall,1);
+                }
+                if(flags&(1<<((edge+3)%4))) {
+                    a.x+=dx[edge]*.012f;a.z+=dz[edge]*.012f;
+                    b.x+=dx[edge]*.012f;b.z+=dz[edge]*.012f;
+                    const Float3 points[]={a,b,{b.x,lb,b.z},{a.x,la,a.z}};
+                    const Float2 tex[]={{0,0},{1,0},{1,1},{0,1}};
+                    for(int i:{0,1,2,0,2,3}){fallVerts.append(points[i]);fallUV.append(tex[i]);}
+                }
+            }
+        }
+        result["vertices"]=verts;result["normals"]=normals;result["uv"]=uv;result["uv2"]=uv2;
+        result["indices"]=indices;result["fall_vertices"]=fallVerts;result["fall_uv"]=fallUV;
+        return result;
     }
     void grade_routes(Rect2i r) {
         if(world&&world->map.reliefEnabled) Terrain::gradeBridgeApproaches(world->map,r.position.x,r.position.y,r.get_end().x-1,r.get_end().y-1);
@@ -1018,7 +1160,7 @@ public:
         if(!world) return out;
         const int n=world->map.len();
         const auto area=region.intersection({0,0,n,n});
-        out.reserve(area.size.x*area.size.y*6);
+        out.reserve(area.size.x*area.size.y*7);
         for(int y=area.position.y;y<area.get_end().y;++y)
         for(int x=area.position.x;x<area.get_end().x;++x) {
             const MapPoint p(x,y);

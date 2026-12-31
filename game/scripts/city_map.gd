@@ -130,6 +130,14 @@ var dirty:=true
 var last_region:=Rect2i()
 var last_flags:=-1
 var last_update:=-1000
+# Relief terrain can be expensive when the camera reveals a new mountain.
+# Queue chunk work across frames rather than blocking on the entire region.
+const RELIEF_CHUNK_BUDGET_US:=5500
+var pending_chunks:Dictionary={}
+var pending_order:Array[Vector2i]=[]
+var chunk_region:=Rect2i()
+var priority_center:=INVALID_TILE
+var initial_chunk_view:=true
 var last_actor:=-1000
 var pick_boxes:={}
 var inspecting:=false
@@ -372,9 +380,19 @@ func ground(point:Vector2):
 		t+=st
 	return null
 
+var pointer_signature:Array=[]
+var pointer_tile:=INVALID_TILE
+
 func tile_under_pointer() -> Vector2i:
-	if fly: return INVALID_TILE
+	if fly:return INVALID_TILE
 	var mouse:=get_viewport().get_mouse_position()
+	var signature:Array=[mouse,camera.global_transform,camera.size,camera.projection,get_viewport().get_visible_rect().size,terrain_revision,scenery_build_count,chunk_region,inspecting]
+	if signature==pointer_signature:return pointer_tile
+	pointer_signature=signature
+	pointer_tile=_pick_tile(mouse)
+	return pointer_tile
+
+func _pick_tile(mouse:Vector2) -> Vector2i:
 	if inspecting:
 		var origin:=camera.project_ray_origin(mouse)
 		var dir:=camera.project_ray_normal(mouse)
@@ -436,6 +454,7 @@ func mark_dirty():
 	dirty=true
 
 func first_view_sprites() -> Array[String]:
+	initial_chunk_view=true
 	winter.reset()
 	atmosphere_initialized=false
 	previous_view_ms=-1
@@ -446,12 +465,18 @@ func first_view_sprites() -> Array[String]:
 	return []
 
 func clear_chunks():
+	pending_chunks.clear()
+	pending_order.clear()
+	chunk_region=Rect2i()
+	priority_center=INVALID_TILE
 	terrain_revision+=1
 	property_key=-1
 	terrain_marker_key=-1
 	for obj in animated_buildings.values(): obj.queue_free()
 	animated_buildings.clear()
-	for chunk:Dictionary in chunks.values(): chunk.node.queue_free()
+	for chunk:Dictionary in chunks.values():
+		chunk.node.hide()
+		chunk.node.queue_free()
 	chunks.clear()
 	pick_boxes.clear()
 
@@ -481,29 +506,63 @@ func batch(groups:Dictionary,id:int,v:int,pos:Vector3,span:float,powered:=false,
 	if not groups.has(key): groups[key]=[]
 	groups[key].append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*span),pos),powered,shore,vacant])
 
+# Scene records also carry occupancy, production and unrest flags used by
+# animated actors and overlays. Changing those flags must not recreate meshes.
+func _same_static_scene(a:PackedInt32Array,b:PackedInt32Array)->bool:
+	if a.size()!=b.size():return false
+	const STATIC_FLAGS=1|2|4|8|16|128|3840|16384
+	for i in range(0,a.size(),7):
+		if a[i+2]!=b[i+2] or a[i+3]!=b[i+3] or a[i+4]!=b[i+4] or (a[i+5]&STATIC_FLAGS)!=(b[i+5]&STATIC_FLAGS) or a[i+6]!=b[i+6]:return false
+	return true
+
+func _same_ground(a:PackedInt32Array,b:PackedInt32Array)->bool:
+	if a.size()!=b.size():return false
+	for i in range(0,a.size(),7):
+		if a[i+2]!=b[i+2]:return false
+	return true
+
+var terrain_build_count:=0
+var scenery_build_count:=0
+var chunk_check_count:=0
+
 func refresh_chunk(key:Vector2i):
 	var area:=Rect2i(key*CHUNK,Vector2i.ONE*CHUNK)
+	chunk_check_count+=1
 	var data:PackedInt32Array=engine.scene_cells(area)
 	var heights_area:=area.grow(1).intersection(Rect2i(0,0,map_size,map_size))
 	var heights:PackedInt32Array=engine.relief_cells(heights_area)
+	var rebuild_ground:=is_relief()
+	var visual_flags:=int(hide_buildings)+layer*2+128*int(relief_lod)
+	var node:Node3D
 	if chunks.has(key):
-		if chunks[key].data==data and chunks[key].heights==heights: return
-		if chunks[key].heights!=heights:
+		var prior:Dictionary=chunks[key]
+		node=prior.node
+		var style_changed:bool=prior.get("visual_flags",-1)!=visual_flags
+		if not style_changed and prior.data==data and prior.heights==heights:return
+		var heights_changed:bool=prior.heights!=heights
+		var static_changed:=style_changed or not _same_static_scene(prior.data,data)
+		rebuild_ground=is_relief() and (heights_changed or (static_changed and not _same_ground(prior.data,data)))
+		prior.data=data
+		prior.heights=heights
+		prior.visual_flags=visual_flags
+		if not heights_changed and not static_changed:return
+		if heights_changed:
 			terrain_revision+=1
 			coverage_key=0
 			overlay_hash=-1
 			terrain_marker_key=-1
-		chunks[key].node.queue_free()
-	var node:=Node3D.new()
-	add_child(node)
-	chunks[key]={"node":node,"data":data,"heights":heights}
+		for child in node.get_children():
+			if not rebuild_ground and child.has_meta("static_ground"):continue
+			node.remove_child(child)
+			child.queue_free()
+	else:
+		node=Node3D.new()
+		add_child(node)
+		chunks[key]={"node":node,"data":data,"heights":heights,"visual_flags":visual_flags}
+	scenery_build_count+=1
+	if rebuild_ground:terrain_build_count+=1
 	var groups:={}
 	var boxes:=[]
-	var terrain_st:=SurfaceTool.new()
-	terrain_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var waterfall_st:=SurfaceTool.new()
-	waterfall_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var waterfall_count:=0
 	for i in range(0,data.size(),7):
 		var x:=data[i]
 		var z:=data[i+1]
@@ -513,37 +572,16 @@ func refresh_chunk(key:Vector2i):
 		var flags:=data[i+5]
 		var mask:=data[i+6]
 		var hi:=((z-heights_area.position.y)*heights_area.size.x+x-heights_area.position.x)*7
-		var h:=heights.slice(hi+1,hi+5)
-		if not is_relief():h=PackedInt32Array([0,0,0,0])
 		var tile:=Vector2i(x,z)
 		var pos:=Vector3(x,heights[hi]/1000.0 if is_relief() else 0.0,z)
 		var style:=absi(hash(tile))%4
 		var slope:=PackedInt32Array()
 		if is_relief():
-			for v in h:slope.append(v-int(pos.y*1000.0))
-			var q:=ReliefMesh.quad(x,z,h)
-			var rock:bool=(heights[hi+5]&16)!=0
-			var col:int=[0x88ac59,0x87a957,0x84a854,0x91b15e][style]
-			if terrain!=21:
-				ReliefMesh.top(terrain_st,q,models.paint(0xb0aa91 if terrain==42 else (0x9f8a62 if rock else col)))
-			var dirs:=[Vector2i(0,-1),Vector2i(1,0),Vector2i(0,1),Vector2i(-1,0)]
-			for edge in 4:
-				var other:Vector2i=tile+dirs[edge]
-				var a:Vector3=q[edge]
-				var b:Vector3=q[(edge+1)%4]
-				var lo_a:float=-0.16
-				var lo_b:float=-0.16
-				if heights_area.has_point(other):
-					var oi:=((other.y-heights_area.position.y)*heights_area.size.x+other.x-heights_area.position.x)*7+1
-					lo_a=heights[oi+(edge+3)%4]/1000.0
-					lo_b=heights[oi+(edge+2)%4]/1000.0
-				ReliefMesh.wall(terrain_st,a,b,lo_a,lo_b,models.paint(0x8a806e if rock else 0x846f58))
-				var bit:=1<<posmod(edge+3,4)
-				if (heights[hi+5]&bit)!=0:
-					# Slightly inset, animated sheet above the native waterfall cliff.
-					var outward:=Vector3(dirs[edge].x,0,dirs[edge].y)*0.012
-					_waterfall_face(waterfall_st,a+outward,b+outward,lo_a,lo_b)
-					waterfall_count+=1
+			# Natural vegetation sits on the same interpolated diagonal as
+			# cursor picking, overlays and the camera.
+			if heights[hi+5]&32:pos.y=(heights[hi+1]+heights[hi+3])/2000.0
+			if id in [7,9,11,46,47,48]:
+				for j in range(hi+1,hi+5):slope.append(heights[j]-int(pos.y*1000.0))
 		if heights[hi+6]&16:
 			if not relief_lod:
 				batch(groups,117,0,pos,1.0)
@@ -581,21 +619,8 @@ func refresh_chunk(key:Vector2i):
 			var bounds:=models.get_mesh(id,mask if id in [23,25] else 0).get_aabb()
 			boxes.append([AABB(pos+Vector3(-0.38,0,-0.38)*span,Vector3(0.76,bounds.size.y,0.76)*span),Vector2i(x,z)])
 	pick_boxes[key]=boxes
-	if is_relief() and not data.is_empty():
-		var ground_node:=MeshInstance3D.new()
-		ground_node.mesh=terrain_st.commit()
-		ground_node.material_override=models.mat
-		if ground_node.mesh.get_surface_count()>0:node.add_child(ground_node)
-		else:ground_node.free()
-	if waterfall_count>0:
-		var falls:=MeshInstance3D.new()
-		falls.mesh=waterfall_st.commit()
-		if waterfall_material==null:
-			waterfall_material=ShaderMaterial.new()
-			waterfall_material.shader=preload("res://shaders/terrain_waterfall.gdshader")
-		falls.material_override=waterfall_material
-		falls.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(falls)
+	if rebuild_ground and not data.is_empty():
+		_add_relief_mesh(node,area)
 	for kind in groups:
 		var rows:Array=groups[kind]
 		var mm:=MultiMesh.new()
@@ -613,12 +638,40 @@ func refresh_chunk(key:Vector2i):
 		if kind is Vector2i and kind.x in [0,21,42]: mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 
-func _waterfall_face(st:SurfaceTool,a:Vector3,b:Vector3,lo_a:float,lo_b:float):
-	var c:=Vector3(b.x,lo_b,b.z)
-	var d:=Vector3(a.x,lo_a,a.z)
-	for i in [0,1,2,0,2,3]:
-		st.set_uv([Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)][i])
-		st.add_vertex([a,b,c,d][i])
+func _add_relief_mesh(node:Node3D,area:Rect2i):
+	var ground:Dictionary=engine.relief_mesh(area)
+	if ground.is_empty():return
+	if not ground.vertices.is_empty():
+		var arrays:Array=[]
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=ground.vertices
+		arrays[Mesh.ARRAY_NORMAL]=ground.normals
+		arrays[Mesh.ARRAY_TEX_UV]=ground.uv
+		arrays[Mesh.ARRAY_TEX_UV2]=ground.uv2
+		arrays[Mesh.ARRAY_INDEX]=ground.indices
+		var mesh:=ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		var ground_node:=MeshInstance3D.new()
+		ground_node.mesh=mesh
+		ground_node.material_override=models.mat
+		ground_node.set_meta("static_ground",true)
+		node.add_child(ground_node)
+	if not ground.fall_vertices.is_empty():
+		var arrays:Array=[]
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=ground.fall_vertices
+		arrays[Mesh.ARRAY_TEX_UV]=ground.fall_uv
+		var mesh:=ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		var falls:=MeshInstance3D.new()
+		falls.mesh=mesh
+		if waterfall_material==null:
+			waterfall_material=ShaderMaterial.new()
+			waterfall_material.shader=preload("res://shaders/terrain_waterfall.gdshader")
+		falls.material_override=waterfall_material
+		falls.set_meta("static_ground",true)
+		falls.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(falls)
 
 func _cable_span(node:Node3D,a:Vector3,b:Vector3,fraction:float):
 	var start:=a+Vector3.UP*1.45
@@ -838,6 +891,61 @@ func advance_atmosphere(delta:float,immediate:=false):
 	models.mat.set_shader_parameter("holiday_glow",smoothstep(0.08,0.8,night))
 	models.water_mat.set_shader_parameter("rain_amount",atmosphere_rain)
 
+func _chunk_in_frustum(key:Vector2i,planes:Array[Plane])->bool:
+	var lo:=Vector3(key.x*CHUNK-1,-1,key.y*CHUNK-1)
+	var hi:=lo+Vector3(CHUNK+2,24,CHUNK+2)
+	for plane in planes:
+		var p:=Vector3(lo.x if plane.normal.x>0 else hi.x,lo.y if plane.normal.y>0 else hi.y,lo.z if plane.normal.z>0 else hi.z)
+		if plane.distance_to(p)>0:return false
+	return true
+
+func _update_chunks(region:Rect2i,center:Vector2i,t:int):
+	var first:=region.position/CHUNK
+	var last:=(region.end-Vector2i.ONE)/CHUNK
+	var wanted:=Rect2i(first,last-first+Vector2i.ONE)
+	var updated:=dirty and t-last_update>245 and pending_chunks.is_empty()
+	var changed:=wanted!=chunk_region
+	if changed:
+		for key:Vector2i in chunks.keys():
+			if not wanted.has_point(key):
+				chunks[key].node.hide()
+				chunks[key].node.queue_free()
+				chunks.erase(key)
+				pick_boxes.erase(key)
+		for key:Vector2i in pending_chunks.keys():
+			if not wanted.has_point(key):pending_chunks.erase(key)
+	if changed or updated or chunks.is_empty():
+		for z in range(first.y,last.y+1):
+			for x in range(first.x,last.x+1):
+				var key:=Vector2i(x,z)
+				if updated or not chunks.has(key):pending_chunks[key]=true
+		if updated:
+			dirty=false
+			last_update=t
+		chunk_region=wanted
+	# Re-prioritize when new work arrives or the camera moves to another
+	# chunk. New visible terrain is always rendered before peripheral work.
+	var center_key:=center/CHUNK
+	if changed or updated or center_key!=priority_center or (pending_order.is_empty() and not pending_chunks.is_empty()):
+		priority_center=center_key
+		pending_order.assign(pending_chunks.keys())
+		var priorities:Dictionary={}
+		var planes:=camera.get_frustum()
+		for key in pending_order:
+			priorities[key]=key.distance_squared_to(center_key)+(0 if _chunk_in_frustum(key,planes) else 1000000)
+		pending_order.sort_custom(func(a:Vector2i,b:Vector2i):return priorities[a]<priorities[b])
+	var start:=Time.get_ticks_usec()
+	while not pending_order.is_empty():
+		var key:Vector2i=pending_order.pop_front()
+		if not pending_chunks.has(key):continue
+		pending_chunks.erase(key)
+		refresh_chunk(key)
+		# Synchronously fill the initial loading view and preserve the
+		# existing fast flat-map path. Relief panning/zooming is budgeted.
+		if is_relief() and not initial_chunk_view and Time.get_ticks_usec()-start>=RELIEF_CHUNK_BUDGET_US:break
+	initial_chunk_view=false
+	last_region=region
+
 func update_view():
 	if not visible or map_size<=0:return
 	if is_instance_valid(property_overlay):property_overlay.visible=property_view
@@ -863,10 +971,15 @@ func update_view():
 		# Preserve the readability of the simplified strategic map at extreme zoom.
 		overview.material_override.disable_fog=distant_overview
 		overview.material_override.albedo_color=Color.WHITE.lerp(Color("#c7d4df"),snow*0.4) if distant_overview else Color.WHITE
-	relief_lod=is_relief() and pixels_per_tile<=8.0
+	# Hysteresis prevents repeated rebuilds at the exact LOD threshold.
+	relief_lod=is_relief() and pixels_per_tile<=(8.5 if relief_lod else 7.5)
 	var flags:=int(hide_buildings)+layer*2+64*int(flat_planning)+128*int(relief_lod)
 	if last_flags!=flags:
-		clear_chunks()
+		if is_relief() and last_flags>=0 and ((last_flags^flags)&64)==0:
+			# Keep existing terrain visible while layer/LOD changes are
+			# applied to scenery using the normal chunk budget.
+			dirty=true
+		else:clear_chunks()
 		last_flags=flags
 		last_update=-1000
 	var view:=get_viewport().get_visible_rect().size
@@ -876,23 +989,8 @@ func update_view():
 	if is_relief() and relief_lod:radius=mini(map_size,ceili(camera.size*1.7))
 	var center:=center_tile()
 	var region:=Rect2i(center-Vector2i.ONE*radius,Vector2i.ONE*(radius*2+1)).intersection(Rect2i(0,0,map_size,map_size))
-	if not distant_overview and (region!=last_region or (dirty and t-last_update>245) or chunks.is_empty()):
-		var updated:=dirty and t-last_update>245
-		var first:=region.position/CHUNK
-		var last:=(region.end-Vector2i.ONE)/CHUNK
-		for key:Vector2i in chunks.keys():
-			if key.x<first.x or key.y<first.y or key.x>last.x or key.y>last.y:
-				chunks[key].node.queue_free()
-				chunks.erase(key)
-				pick_boxes.erase(key)
-		for z in range(first.y,last.y+1):
-			for x in range(first.x,last.x+1):
-				var key:=Vector2i(x,z)
-				if updated or not chunks.has(key): refresh_chunk(key)
-		if updated:
-			dirty=false
-			last_update=t
-		last_region=region
+	if not distant_overview:
+		_update_chunks(region,center,t)
 	if not distant_overview and t-last_actor>=65:
 		var actor_radius:=mini(radius,32)
 		_traffic(Rect2i(center-Vector2i.ONE*actor_radius,Vector2i.ONE*(actor_radius*2+1)),region)
@@ -1078,6 +1176,8 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 		var d:PackedInt32Array=chunk.data
 		for i in range(0,d.size(),7):
 			var id:=d[i+3]
+			if id in [0,1,21,35,42,43,44,45]:continue
+			if not (d[i+5]&96) and id not in [26,25,98]:continue
 			var p:=Vector2i(d[i],d[i+1])
 			if not region.has_point(p):continue
 			var span:=float(d[i+4])

@@ -39,6 +39,15 @@ func run():
 	g._show_alerts(1.0)
 	assert(g.modal.get_meta("heading")=="New Buildings and Tools")
 	assert(g.tick_accumulator==0.0)
+	var notification:Control=g.modal.get_node("Notification")
+	assert(not notification.visible,"First notification must be assembled before reveal")
+	await process_frame
+	await process_frame
+	assert(notification.visible and notification.clip_contents)
+	assert(notification.position.x>=0 and notification.position.y>=0)
+	assert((notification.position+notification.size*notification.scale).x<=g.modal.size.x+1)
+	assert((notification.position+notification.size*notification.scale).y<=g.modal.size.y+1)
+
 	var before:int=g.engine.snapshot().day
 	g._set_speed(2)
 	g.tick_accumulator=10.0
