@@ -136,7 +136,7 @@ func rebuild(city,force:=false):
 			# Ignore changing production flags. Only rebuild seasonal geometry
 			# when cells, occupancy, parks, network topology or season change.
 			geometry.append([d[i],d[i+1],d[i+2],id,d[i+4],d[i+5]&(OCCUPIED_HOME|128),d[i+6] if id in ROADS or id==75 else 0])
-	var signature:=hash([festive,snowy,snowmen,night,people,geometry,open_land])
+	var signature:=hash([festive,snowy,snowmen,night,people,geometry,open_land,city.flat_planning,city.terrain_revision])
 	if has_signature and signature==last_signature and not force:return
 	has_signature=true
 	last_signature=signature
@@ -157,7 +157,7 @@ func rebuild(city,force:=false):
 		var tile:=Vector2i(row[0],row[1])
 		var id:int=row[3]
 		var span:float=row[4]
-		var pos:=Vector3(tile.x,0,tile.y)
+		var pos:=Vector3(tile.x,city.surface_height(tile.x,tile.y),tile.y)
 		var seed:=tile.x*37+tile.y*19
 		var variant:=posmod(seed,5)
 		if id in ROADS:
@@ -215,7 +215,7 @@ func rebuild(city,force:=false):
 	# Small starting villages must have a visible tree too, even if their
 	# coordinate hash happens not to select one of the rare roadside trees.
 	if festive and road_trees==0 and fallback_road.x>=0:
-		var pos:=Vector3(fallback_road.x,0.04,fallback_road.y)+Vector3(0.41,0,0.26).rotated(Vector3.UP,fallback_angle)
+		var pos:=Vector3(fallback_road.x,city.surface_height(fallback_road.x,fallback_road.y)+0.04,fallback_road.y)+Vector3(0.41,0,0.26).rotated(Vector3.UP,fallback_angle)
 		_add(groups,403,0,pos,0.64,fallback_angle)
 		_light(pos+Vector3.UP*0.42,1)
 	for key:Vector2i in groups:
@@ -235,6 +235,7 @@ func _animate_children(city):
 	var n:=mini(children.size(),MAX_PLAY_SCENES)
 	for i in n:
 		var center:Vector3=children[i]
+		center.y+=city.surface_height(center.x,center.z)
 		var time:=play_seconds+i*0.73
 		var turn:=int(time/1.65)%2
 		var phase:=fposmod(time,1.65)/1.65

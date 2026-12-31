@@ -63,15 +63,12 @@ func run():
 		assert(m.renderer_device==(actual in ["mobile","forward_plus"]))
 		# Same city, simulation state, camera and weather on both APIs.
 		m.camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-		g._desktop("newgame")
-		var screen=g.modal.get_child(0)
-		screen.act("RiverDelta")
-		screen.size_index=2
-		screen.fields.WithVillage.button_pressed=true
-		screen.fields.WithoutTrees.button_pressed=false
-		screen.fields.WorldSeedInput.text="4137"
-		screen.act("StartButton")
-		while g.loading_city:await process_frame
+		var reference_save:=OS.get_environment("CE_REFERENCE_SAVE")
+		if not reference_save.is_empty() and FileAccess.file_exists(reference_save):
+			await g._start_city("Renderer test","Could not load reference city",g.engine.load_city.bind(reference_save))
+		else:
+			await g._start_city("Renderer test","Could not create reference city",g.engine.new_city.bind(0,150,true,false,4137,0))
+			if not reference_save.is_empty():assert(g.engine.save_city(reference_save).is_empty())
 		g._set_speed(0)
 		g.set_process(false)
 		m.darkness=0.0

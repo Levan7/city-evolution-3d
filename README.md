@@ -5,7 +5,7 @@
 City Evolution 3D is the Godot-powered edition of [City Evolution](https://github.com/Levan7/city-evolution), a free and open-source city-building simulation. It combines the native C++ simulation with fully three-dimensional buildings, a freely movable camera, evolving transport, dynamic weather and seasonal city life.
 
 [![Desktop builds](https://github.com/Levan7/city-evolution-3d/actions/workflows/desktop.yml/badge.svg)](https://github.com/Levan7/city-evolution-3d/actions/workflows/desktop.yml)
-[![Development version](https://img.shields.io/badge/Preview%2040-Alpha%2010.3-2a7774)](https://github.com/Levan7/city-evolution-3d/releases)
+[![Development version](https://img.shields.io/badge/Preview%2041-Alpha%2011-2a7774)](https://github.com/Levan7/city-evolution-3d/releases)
 [![Support on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b)](https://ko-fi.com/levan4kgaming)
 
 ## Download
@@ -20,6 +20,16 @@ City Evolution 3D is the Godot-powered edition of [City Evolution](https://githu
 See [Releases](https://github.com/Levan7/city-evolution-3d/releases) for published packages and release history, or the [successful Alpha 10.2 Actions run](https://github.com/Levan7/city-evolution-3d/actions/runs/52568012442) for the CI artifacts and diagnostics. Both desktop ZIPs are attached directly to the prerelease, and their SHA-256 digests match the CI artifacts.
 
 This is an **alpha / prerelease** edition. OpenGL is the reference renderer; experimental Vulkan may differ in appearance or performance. Keep a backup of your city saves.
+
+## What's new in Preview 41
+
+### Alpha 11 — Hills & Legends (development candidate)
+
+- Integrated the native simulation of 2D Preview 41 Hotfix 1, including natural terrain, paid earthworks, terrain grading, cable transit and tourism at lake resorts and Dracula’s Castle.
+- Mountainous and alpine worlds have true 3D relief, cliffs and animated waterfalls; hills, routes, coverage, districts, parks and incident markers follow the terrain.
+- Cable-car cabins, new building models and the midnight castle visitor animation.
+- Mobile Vulkan receives the supplied experimental color-correction curve; OpenGL remains the unchanged default reference. Same-save CI comparisons include the uncorrected profile.
+- See [Preview 41 Alpha 11 development notes](docs/PREVIEW41-ALPHA11.md) for testing status, controls and limitations.
 
 ## What's new in Preview 40
 

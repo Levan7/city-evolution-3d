@@ -11,7 +11,7 @@
 int main() {
  initializeModules();
  int passed=0,failed=0;
- for(int id:{4,36,37,38,39,40,64,65,66,101,102,103,104,106,6,5,41,53,54,79,93,94,95,96,26,13,30,22,31,63,70,88,89,7,11,85,55,56,9,57,60,58,61,59,17,51,71,87,1,10,2,3,24,74,49,82,83,8,15,97,98,29,27,28,12,18,52,67,68,69,72,73,86,99,100,19,16,20,14,75,80,81,84,25,23,62,76,77,78,90,91,92,105,107,108,109,110,111,112,113}) {
+ for(int id:{4,36,37,38,39,40,64,65,66,101,102,103,104,106,6,5,41,53,54,79,93,94,95,96,26,13,30,22,31,63,70,88,89,7,11,85,55,56,9,57,60,58,61,59,17,51,71,87,1,10,2,3,24,74,49,82,83,8,15,97,98,29,27,28,12,18,52,67,68,69,72,73,86,99,100,19,16,20,14,75,80,81,84,25,23,62,76,77,78,90,91,92,105,107,108,109,110,111,112,113,114,115,116,117}) {
   try {
    std::srand(4137);
    auto w=new_barren_city(50);
@@ -47,7 +47,9 @@ int main() {
    for(int y=10;y<35 && !built;y++) for(int x=1;x<49 && !built;x++) {
     MapPoint p(x,y);
     if(!group->can_build_here(*w,p,reason)) continue;
-    if(id==GROUP_METRO_TRACK || id==GROUP_ELEVATED_TRACK) {
+    if(id==GROUP_CABLE_TRACK) {
+     if(!w->transit.placeCable(*w,p)) continue;
+    } else if(id==GROUP_METRO_TRACK || id==GROUP_ELEVATED_TRACK) {
      if(!w->transit.place(*w,p,id==GROUP_ELEVATED_TRACK)) continue;
     } else {
      w->buildConstruction(*group,p);

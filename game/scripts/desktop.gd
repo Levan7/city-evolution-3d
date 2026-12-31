@@ -12,6 +12,8 @@ var size_index:=1
 var land:=0
 var scenario:=-1
 var goal:=0
+var relief:=0
+var castle:=false
 var world_seed:=randi()
 var slot:=""
 var resolution:=3
@@ -94,6 +96,10 @@ func setup(g,which:String):
 					world_seed=int(value)
 					_persist_world())
 			for i in SCENARIOS.size(): fields["File"+str(i)].text=SCENARIOS[i].replace("_"," ").replace("-"," ").capitalize()
+			relief=clampi(int(game.config.get_value("world","relief",0)),0,3)
+			castle=bool(game.config.get_value("world","castle",false))
+			fields.Relief=game._key(holder,Rect2(325,736,310,44),"",act.bind("Relief"))
+			fields.Castle=game._key(holder,Rect2(645,736,310,44),"",act.bind("Castle"))
 			world()
 		"options":
 			resolution=maxi(0,RES.find(get_window().size))
@@ -150,11 +156,15 @@ func world():
 	fields.WorldSeed.text="Shuffle"
 	fields.WorldSeedInput.editable=scenario<0
 	fields.WorldGoal.text=game.GOALS[goal]
+	fields.Relief.text="Terrain: "+["Flat","Rolling hills","Mountainous","Alpine"][relief]
+	fields.Castle.text="Summit castle: "+("ON" if castle else "OFF")
+	fields.Relief.disabled=scenario>=0 or land==4
+	fields.Castle.disabled=scenario>=0 or land==4 or relief==0
 	fields.StartButton.text="Open city" if scenario>=0 else "Create World"
 	fields.WorldSetupSummary.text="Ready-made city. World settings come from the scenario." if scenario>=0 else ("Starter village. Start with $100,000." if land!=4 and fields.WithVillage.button_pressed else "Empty world. Start with $200,000.")
 
 func _persist_world():
-	var values={"size_index":size_index,"land":land,"scenario":scenario,"goal":goal,"seed":world_seed,"village":fields.WithVillage.button_pressed,"without_trees":fields.WithoutTrees.button_pressed}
+	var values={"size_index":size_index,"land":land,"scenario":scenario,"goal":goal,"relief":relief,"castle":castle,"seed":world_seed,"village":fields.WithVillage.button_pressed,"without_trees":fields.WithoutTrees.button_pressed}
 	for key in values:
 		game.config.set_value("world",key,values[key])
 	game._save_preferences()
@@ -199,6 +209,8 @@ func act(id:String):
 			world_seed=randi()
 			fields.WorldSeedInput.text=str(world_seed)
 		elif id=="WorldGoal": goal=(goal+1)%game.GOALS.size()
+		elif id=="Relief": relief=(relief+1)%4
+		elif id=="Castle": castle=not castle
 		elif id=="StartButton":
 			if scenario<0:
 				var value:String=fields.WorldSeedInput.text
@@ -208,7 +220,7 @@ func act(id:String):
 				world_seed=int(value)
 			_persist_world()
 			if scenario>=0: game._open_scenario(SCENARIOS[scenario])
-			else: game._start_city("Creating city…","Could not create city",game.engine.new_city.bind(land,game.SIZES[size_index],fields.WithVillage.button_pressed,fields.WithoutTrees.button_pressed,world_seed,goal))
+			else: game._start_city("Creating city…","Could not create city",game.engine.new_city_relief.bind(land,game.SIZES[size_index],fields.WithVillage.button_pressed,fields.WithoutTrees.button_pressed,world_seed,goal,relief,castle and relief>0))
 			return
 		_persist_world()
 		world()

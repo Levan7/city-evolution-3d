@@ -4,6 +4,7 @@
 #include "binding.hpp"
 #include "lincity-ng/Mps.hpp"
 #include "lincity/init_game.hpp"
+#include "lincity/terrain.hpp"
 #include "lincity/modules/civic_buildings.hpp"
 #include "lincity/groups.hpp"
 #include "lincity/modules/all_modules.hpp"
@@ -287,6 +288,10 @@ public:
         ClassDB::bind<&CityEvolutionEngine::scene_cells>("scene_cells", &CityEvolutionEngine::scene_cells);
         ClassDB::bind<&CityEvolutionEngine::register_art>("register_art", &CityEvolutionEngine::register_art);
         ClassDB::bind<&CityEvolutionEngine::new_world>("new_city", &CityEvolutionEngine::new_world);
+        ClassDB::bind<&CityEvolutionEngine::new_world_relief>("new_city_relief", &CityEvolutionEngine::new_world_relief);
+        ClassDB::bind<&CityEvolutionEngine::relief_cells>("relief_cells", &CityEvolutionEngine::relief_cells);
+        ClassDB::bind<&CityEvolutionEngine::terrain_height_mm>("terrain_height_mm", &CityEvolutionEngine::terrain_height_mm);
+        ClassDB::bind<&CityEvolutionEngine::grade_routes>("grade_routes", &CityEvolutionEngine::grade_routes);
         ClassDB::bind<&CityEvolutionEngine::load_city>("load_city", &CityEvolutionEngine::load_city);
         ClassDB::bind<&CityEvolutionEngine::save_city>("save_city", &CityEvolutionEngine::save_city);
         ClassDB::bind<&CityEvolutionEngine::coverage>("coverage", &CityEvolutionEngine::coverage);
@@ -379,13 +384,21 @@ public:
     }
 
     String new_world(int kind, int size, bool village, bool no_trees, int64_t seed, int goal) {
+        return new_world_relief(kind,size,village,no_trees,seed,goal,0,false);
+    }
+
+    String new_world_relief(int kind, int size, bool village, bool no_trees, int64_t seed, int goal, int relief, bool castle) {
         if (resource_ids.empty()) return "City artwork could not be initialized.";
         if (size != 50 && size != 100 && size != 150 && size != 200 && size != 300 && size != 400)
             return "Unsupported city size.";
         try {
             city_settings settings{village, no_trees};
             const auto world_seed = static_cast<uint32_t>(seed);
-            std::srand(world_seed);
+            seedWorldGeneration(world_seed);
+            settings.natural_relief=kind!=4 && relief>0;
+            settings.relief_level=std::clamp(relief,1,3);
+            settings.supernatural=kind!=4 && castle;
+            settings.terrain_seed=world_seed;
             using Generator = std::unique_ptr<World>(*)(city_settings*, int);
             constexpr std::array<Generator, 5> generators = {
                 new_city, new_desert_city, new_temperate_city, new_swamp_city, new_estuary_city
@@ -499,6 +512,15 @@ public:
 
     String build_check(int id, Vector2i tile) const {
         if (!world || !world->map.is_visible(point(tile))) return "Outside the buildable area.";
+        if (id >= -12 && id <= -10) {
+            if (!world->map.reliefEnabled) return "Terraforming requires natural relief.";
+            const int radius=id==-12?1:0;
+            for(int y=-radius;y<=radius;++y) for(int x=-radius;x<=radius;++x) {
+                const auto q=point(tile).e(x).s(y);
+                if(!world->map.is_visible(q)||!world->map(q)->is_bare()) return "Clear land only.";
+            }
+            return {};
+        }
         const auto* group = tool_group(id);
         if (!group) return "Choose a building.";
         Message::ptr reason;
@@ -512,7 +534,12 @@ public:
         const auto p = point(tile);
         river_refresh_at=0;
         try {
+            if (id >= -12 && id <= -10) {
+                const auto result=Terrain::edit(*world,p,id==-10?Terrain::Edit::Raise:id==-11?Terrain::Edit::Lower:Terrain::Edit::Flatten);
+                return result.rfind("Terrain changed.",0)==0?String():gd(result);
+            }
             if (id == -1) {
+                if(layer==4) return world->transit.removeCable(*world,p)?String():String("There is no cable line here.");
                 if ((layer == 2 || layer == 3) && world->transit.remove(*world, p, layer == 3)) return {};
                 if (layer == 2 || layer == 3) return "There is no track on this layer.";
                 world->bulldozeArea(p);
@@ -521,7 +548,9 @@ public:
             } else if (id == -3) {
                 world->evacuateArea(p);
             } else if (auto* group = tool_group(id)) {
-                if (id == GROUP_METRO_TRACK || id == GROUP_ELEVATED_TRACK) {
+                if(id==GROUP_CABLE_TRACK) {
+                    if(!world->transit.placeCable(*world,p)) return "Cable line cannot be placed here.";
+                } else if (id == GROUP_METRO_TRACK || id == GROUP_ELEVATED_TRACK) {
                     if (!world->transit.place(*world, p, id == GROUP_ELEVATED_TRACK))
                         return "Track cannot be placed here.";
                 } else {
@@ -714,13 +743,16 @@ public:
         };
         d["stop_upkeep"] = upkeep(GROUP_BUS_STOP);
         d["terminal_upkeep"] = upkeep(GROUP_BUS_TERMINAL);
-        d["station_upkeep"] = upkeep(GROUP_RAIL_STATION)+upkeep(GROUP_METRO_STATION)+upkeep(GROUP_ELEVATED_STATION);
+        d["station_upkeep"] = upkeep(GROUP_RAIL_STATION)+upkeep(GROUP_METRO_STATION)+upkeep(GROUP_ELEVATED_STATION)+upkeep(GROUP_CABLE_STATION);
+        d["relief_enabled"]=world->map.reliefEnabled;
+        d["castle"]=Vector2i(world->map.castle.x,world->map.castle.y);
+        d["castle_visit"]=Vector2i(world->map.castleVisit.x,world->map.castleVisit.y);
         d["freight_upkeep"] = upkeep(GROUP_WAREHOUSE)+upkeep(GROUP_LARGE_WAREHOUSE)+upkeep(GROUP_DELIVERY_HUB);
         d["road_upkeep"] = int(world->stats.groupCount[GROUP_ROAD]+world->stats.groupCount[GROUP_ROAD_BRIDGE])*world->money_rates.transport_cost;
         d["rail_upkeep"] = 3*int(world->stats.groupCount[GROUP_RAIL]+world->stats.groupCount[GROUP_RAIL_BRIDGE])*world->money_rates.transport_cost;
         d["capital_ytd"] = world->stats.expenses.construction.acc;
         PackedInt32Array unstaffed, facilities;
-        for (int i=0;i<4;++i) unstaffed.append(t.unstaffed[i]);
+        for (int i=0;i<TransitSystem::MODE_COUNT;++i) unstaffed.append(t.unstaffed[i]);
         facilities.append(world->stats.groupCount[GROUP_SCHOOL]+world->stats.groupCount[GROUP_UNIVERSITY]);
         facilities.append(world->stats.groupCount[GROUP_HEALTH]);
         facilities.append(world->stats.groupCount[GROUP_FIRESTATION]);
@@ -744,8 +776,8 @@ public:
         d["holiday"]=e.holidaySnow;
         d["goal_status"] = gd(regionalGoals(*world));
         PackedInt32Array funding, passengers, connected, disconnected, fares;
-        for (int i = 0; i < 4; ++i) {
-            funding.append(c.budget[i]);
+        for (int i = 0; i < TransitSystem::MODE_COUNT; ++i) {
+            if(i<4) funding.append(c.budget[i]);
             passengers.append(t.passengers[i]);
             connected.append(t.connected[i]);
             disconnected.append(t.disconnected[i]);
@@ -777,6 +809,7 @@ public:
         d["size"] = group->size;
         d["pollution"] = map_tile.pollution;
         d["altitude"] = map_tile.ground.altitude;
+        d["relief"] = map_tile.relief;
         const int district=world->evolution.districtAt(tile.x,tile.y);
         if(district>=0 && district<int(world->evolution.districts.size()))d["district"]=gd(world->evolution.districts[district].name);
         if(c) d["supply_block"] = gd(CityEvolution::supplyBlock(*c));
@@ -910,6 +943,44 @@ public:
         return result;
     }
 
+    // Elevation is deliberately separate from the historical hydrology altitude.
+    static constexpr float relief_scale=420.0f;
+    int terrain_height_mm(Vector2i mm) const {
+        if(!world||!world->map.reliefEnabled) return 0;
+        const MapPoint p(int(std::floor(mm.x/1000.0+0.5)),int(std::floor(mm.y/1000.0+0.5)));
+        if(!world->map.is_inside(p)) return 0;
+        const auto h=Terrain::surfaceLevels(world->map,p);
+        float u=(mm.x-p.x*1000+500)/1000.f,v=(mm.y-p.y*1000+500)/1000.f;
+        return int(relief_scale*(u>=v?(1-u)*h[0]+(u-v)*h[1]+v*h[2]:(1-v)*h[0]+u*h[2]+(v-u)*h[3]));
+    }
+    PackedInt32Array relief_cells(Rect2i region) const {
+        PackedInt32Array out;
+        if(!world) return out;
+        const int n=world->map.len();
+        const auto area=region.intersection({0,0,n,n});
+        for(int y=area.position.y;y<area.get_end().y;++y)
+        for(int x=area.position.x;x<area.get_end().x;++x) {
+            const MapPoint p(x,y);
+            const auto h=world->map.reliefEnabled?Terrain::surfaceLevels(world->map,p):std::array<float,4>{};
+            int falls=0,cable=0,bit=1;
+            if(world->transit.cables.count(y*n+x)) cable=16;
+            for(auto q:{p.e(),p.s(),p.w(),p.n()}) {
+                if(world->map.is_inside(q)) {
+                    if(world->map.reliefEnabled&&Terrain::waterfall(world->map,p,q)) falls|=bit;
+                    auto* c=world->map(q)->reportingConstruction;
+                    if(cable&&world->transit.cables.count(q.y*n+q.x)) cable|=bit;
+                    if(cable&&c&&c->constructionGroup->group==GROUP_CABLE_STATION) cable|=bit|(bit<<5);
+                }
+                bit<<=1;
+            }
+            if(world->map.reliefEnabled&&Terrain::cascadeBank(world->map,p)) falls|=16;
+            out.insert(out.end(),{int(world->map(p)->relief*relief_scale),int(h[0]*relief_scale),int(h[1]*relief_scale),int(h[2]*relief_scale),int(h[3]*relief_scale),falls,cable});
+        }
+        return out;
+    }
+    void grade_routes(Rect2i r) {
+        if(world&&world->map.reliefEnabled) Terrain::gradeBridgeApproaches(world->map,r.position.x,r.position.y,r.get_end().x-1,r.get_end().y-1);
+    }
     int bridge_height_mm(Vector2i mm) const {
         if(!world)return 0;
         const MapPoint p(int(std::lround(mm.x/1000.0)),int(std::lround(mm.y/1000.0)));
@@ -1214,9 +1285,9 @@ public:
             if (reverse) progress = 2.f * length - progress;
             const int step = std::min(length - 1, static_cast<int>(progress));
             const bool motor = TrafficEra::motorVehicle(world->tech_level, MAX_TECH_LEVEL, route_index * 37);
-            const char* asset = route.mode != TransitSystem::BUS ? "Actor/train" : motor ? "Actor/bus" : "Actor/carriage";
+            const char* asset = route.mode == TransitSystem::CABLE ? "Actor/cable-car" : route.mode != TransitSystem::BUS ? "Actor/train" : motor ? "Actor/bus" : "Actor/carriage";
             actor(asset, route.path[step + reverse], route.path[step + !reverse],
-                reverse ? 1.f - (progress - step) : (progress - step), route.mode == TransitSystem::ELEVATED ? 42 : 0, route.mode == TransitSystem::BUS ? 0 : (512 | (route.mode == TransitSystem::ELEVATED ? 1024 : 0)));
+                reverse ? 1.f - (progress - step) : (progress - step), route.mode == TransitSystem::CABLE ? 0 : route.mode == TransitSystem::ELEVATED ? 42 : 0, route.mode == TransitSystem::CABLE ? 4096 : route.mode == TransitSystem::BUS ? 0 : (512 | (route.mode == TransitSystem::ELEVATED ? 1024 : 0)));
         }
         const auto rails=rail_tiles(region);
         for(int i=0;i<rails.size();i+=8)
@@ -1379,7 +1450,7 @@ public:
             if (e.planAuto && e.mayorMode && e.planState == CityEvolution::PLAN_PROPOSED) e.approvePlan(*world);
         } else if (key.rfind("fare_",0)==0 && key.length() == 6) {
             const int index = int(key[5])-48;
-            if (index >= 0 && index < 4) world->transit.fares[index] = std::clamp(value, 0, TransitSystem::MaxFare);
+            if (index >= 0 && index < TransitSystem::MODE_COUNT) world->transit.fares[index] = std::clamp(value, 0, TransitSystem::MaxFare);
         } else if (key == "airport_fare") e.airportFare = std::clamp(value,0,CityEvolution::maxAirportFare);
         else if (key == "assess_land") e.assessLand(*world);
         else if (key == "refresh_transit") world->transit.update(*world,false);

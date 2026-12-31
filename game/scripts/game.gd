@@ -18,12 +18,12 @@ const PARK := 75
 const SURVEY_GROUPS := {8: "Coal", 97: "Gold", 98: "Oil"}
 const SIZES := [50, 100, 150, 200, 300, 400]
 const WEATHER := ["Clear", "Clouds", "Rain", "Storm", "Snow"]
-const TOOLS := {"Tools": [0, -1, -2, -3], "Homes": [4, 36, 37, 38, 39, 40, 64, 65, 66, 101, 102, 103, 104, 106], "Food": [6, 5, 41, 53, 54, 79, 93, 94, 95, 96], "Services": [26, 13, 30, 22, 31, 63, 70, 88, 89], "Streets": [7, 11, 85], "Buses": [55, 56], "Rail": [9, 57], "Metro": [60, 58], "Elevated": [61, 59], "Freight": [17, 51, 71, 87], "Power": [1, 10, 2, 3, 24, 74, 49, 82, 83], "Mining": [8, 15, 97, 98], "Industry": [29, 27, 28, 12, 18, 52, 67, 68, 69, 72, 73, 86, 99, 100], "Land": [19, 16, 20, 14, 75, 80, 81, 84], "Civic": [25, 23, 62, 76, 77, 78, 90, 91, 92, 105, 107, 108, 109, 110, 111, 112, 113]}
+const TOOLS := {"Tools": [0, -1, -2, -3], "Homes": [4, 36, 37, 38, 39, 40, 64, 65, 66, 101, 102, 103, 104, 106], "Food": [6, 5, 41, 53, 54, 79, 93, 94, 95, 96], "Services": [26, 13, 30, 22, 31, 63, 70, 88, 89], "Streets": [7, 11, 85], "Buses": [55, 56], "Rail": [9, 57], "Metro": [60, 58], "Elevated": [61, 59, 117, 116], "Freight": [17, 51, 71, 87], "Power": [1, 10, 2, 3, 24, 74, 49, 82, 83], "Mining": [8, 15, 97, 98], "Industry": [29, 27, 28, 12, 18, 52, 67, 68, 69, 72, 73, 86, 99, 100], "Land": [19, 16, 20, 14, 75, 80, 81, 84, -10, -11, -12], "Civic": [25, 23, 62, 76, 77, 78, 90, 91, 92, 105, 107, 108, 109, 110, 111, 112, 113, 114, 115]}
 const CATEGORIES := {"Tools": "images/readable/BPPointerButton-category.png", "Homes": "images/readable/BPResidenceButton-category.png", "Food": "images/readable/BPFarmButton-category.png", "Services": "images/readable/BPSchoolButton-category.png", "Streets": "images/readable/BPTransportButton-category.png", "Buses": "images/readable/BPBusButton-category.png", "Rail": "images/readable/BPRailButton-category.png", "Metro": "images/readable/BPMetroButton-category.png", "Elevated": "images/readable/BPElevatedButton-category.png", "Freight": "images/readable/BPFreightButton-category.png", "Power": "images/readable/BPPowerButton-category.png", "Mining": "images/readable/BPMiningButton-category.png", "Industry": "images/readable/BPIndustryButton-category.png", "Land": "images/readable/BPLandButton-category.png", "Civic": "images/readable/BPCivicButton-category.png"}
 var inspection_sounds:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/inspection_sounds.json"))
 var last_church_bell:int=-1800
-const ICONS := {0: 'images/readable/BPMPointerButton-building.png', -1: 'images/readable/BPMBullDozeButton-building.png', -2: 'images/readable/BPMWaterButton-building.png', -3: 'images/readable/BPMEvacuateButton-building.png', 4: 'images/readable/BPMResidence1Button-building.png', 36: 'images/readable/BPMResidence2Button-building.png', 37: 'images/readable/BPMResidence3Button-building.png', 38: 'images/readable/BPMResidence4Button-building.png', 39: 'images/readable/BPMResidence5Button-building.png', 40: 'images/readable/BPMResidence6Button-building.png', 64: 'images/catalog/BuildIvory.png', 65: 'images/catalog/BuildBrick.png', 66: 'images/catalog/BuildSand.png', 101: 'images/tiles/dacha.png', 102: 'images/tiles/villa.png', 103: 'images/tiles/luxuryhome.png', 104: 'images/tiles/residentialtower.png', 106: 'images/tiles/gothic-home.png', 6: 'images/readable/BPMMarketButton-building.png', 5: 'images/readable/BPMFarmButton-building.png', 41: 'images/readable/BPMWaterwellButton-building.png', 53: 'images/readable/BPMCafeButton-building.png', 54: 'images/readable/BPMFoodHallButton-building.png', 79: 'images/tiles/fishing-station.png', 93: 'images/tiles/city-vineyard.png', 94: 'images/tiles/city-winery.png', 95: 'images/tiles/sparkling-cellar.png', 96: 'images/tiles/city-distillery.png', 26: 'images/readable/BPMSchoolButton-building.png', 13: 'images/readable/BPMUniversityButton-building.png', 30: 'images/readable/BPMFireButton-building.png', 22: 'images/readable/BPMHealthButton-building.png', 31: 'images/tiles/lower-revamp10-sports-00.png', 63: 'images/catalog/BuildPolice.png', 70: 'images/tiles/football-stadium.png', 88: 'images/tiles/regional-hospital.png', 89: 'images/tiles/university-campus.png', 7: 'images/readable/BPMTrackButton-building.png', 11: 'images/readable/BPMStreetButton-building.png', 85: 'images/tiles/ev-charging.png', 55: 'images/readable/BPMBusStopButton-building.png', 56: 'images/readable/BPMBusTerminalButton-building.png', 9: 'images/readable/BPMRailButton-building.png', 57: 'images/readable/BPMRailStationButton-building.png', 60: 'images/readable/BPMMetroTrackButton-building.png', 58: 'images/readable/BPMMetroStationButton-building.png', 61: 'images/readable/BPMElevatedTrackButton-building.png', 59: 'images/readable/BPMElevatedStationButton-building.png', 17: 'images/readable/BPMPortButton-building.png', 51: 'images/readable/BPMWarehouseButton-building.png', 71: 'images/tiles/large-warehouse.png', 87: 'images/tiles/delivery-hub.png', 1: 'images/readable/BPMPowerLineButton-building.png', 10: 'images/readable/BPMCoalPSButton-building.png', 2: 'images/readable/BPMSolarPSButton-building.png', 3: 'images/readable/BPMSubstationButton-building.png', 24: 'images/tiles/windmill1w.png', 74: 'images/tiles/nuclear-power.png', 49: 'images/tiles/art01-scale-wind-turbine-00.png', 82: 'images/tiles/utility-solar-farm.png', 83: 'images/tiles/grid-battery.png', 8: 'images/readable/BPMCoalButton-building.png', 15: 'images/readable/BPMOreButton-building.png', 97: 'images/tiles/gold-mine.png', 98: 'images/tiles/oil-well.png', 29: 'images/readable/BPMPotteryButton-building.png', 27: 'images/readable/BPMBlacksmithButton-building.png', 28: 'images/readable/BPMMillButton-building.png', 12: 'images/readable/BPMLIndustryButton-building.png', 18: 'images/readable/BPMHIndustryButton-building.png', 52: 'images/readable/BPMTechCampusButton-building.png', 67: 'images/catalog/BuildGlass.png', 68: 'images/catalog/BuildBronze.png', 69: 'images/catalog/BuildDeco.png', 72: 'images/tiles/computer-factory.png', 73: 'images/tiles/car-factory.png', 86: 'images/tiles/data-center.png', 99: 'images/tiles/oil-refinery.png', 100: 'images/tiles/jewelry-shop.png', 19: 'images/readable/BPMParkButton-building.png', 16: 'images/readable/BPMTipButton-building.png', 20: 'images/readable/BPMRecycleButton-building.png', 14: 'images/readable/BPMCommuneButton-building.png', 75: 'images/readable/BPMCityParkButton-building.png', 80: 'images/tiles/wood-farm.png', 81: 'images/tiles/lumber-sawmill.png', 84: 'images/tiles/waste-energy.png', 25: 'images/readable/BPMMonumentButton-building.png', 23: 'images/readable/BPMRocketButton-building.png', 62: 'images/help-art01/GeorgianChurch-icon.png', 76: 'images/tiles/airport.png', 77: 'images/tiles/racing-circuit.png', 78: 'images/tiles/amusement-park.png', 90: 'images/tiles/city-hotel.png', 91: 'images/tiles/convention-center.png', 92: 'images/tiles/city-museum.png', 105: 'images/tiles/cinema.png', 107: 'images/tiles/gothic-city-hall.png', 108: 'images/tiles/parliament.png', 109: 'images/tiles/courthouse.png', 110: 'images/tiles/municipal-bank.png', 111: 'images/tiles/ski-resort.png', 112: 'images/tiles/golf-course.png', 113: 'images/tiles/concert-hall.png'}
-const CAPTIONS := {64: ['Ivory homes', 12, 52, 52, 53], 65: ['Brick homes', 12, 52, 52, 53], 66: ['Sand homes', 12, 52, 52, 53], 101: ['Dacha', 10, 54, 46, 51], 102: ['Villa', 10, 54, 46, 51], 103: ['Luxury apts.', 10, 54, 46, 51], 104: ['Residential tower', 10, 54, 46, 51], 106: ['Gothic home', 10, 54, 46, 51], 79: ['Fishing dock', 11, 54, 48, 53], 93: ['Vineyard', 11, 54, 48, 53], 94: ['Winery', 11, 54, 48, 53], 95: ['Sparkling wine', 10, 54, 48, 53], 96: ['Distillery', 11, 54, 48, 53], 31: ['Sports Palace', 10, 54, 48, 53], 63: ['Police', 12, 52, 52, 53], 70: ['Football stadium', 10, 42, 42, 44], 88: ['Hospital', 11, 54, 48, 53], 89: ['Adv. campus', 11, 54, 48, 53], 85: ['EV charging', 11, 54, 48, 53], 71: ['Distribution ctr.', 10, 42, 42, 44], 87: ['Delivery hub', 11, 54, 48, 53], 24: ['Local windmill', 11, 52, 52, 53], 74: ['Nuclear power', 11, 52, 52, 53], 49: ['Grid turbine', 11, 52, 52, 53], 82: ['Solar farm', 11, 54, 48, 53], 83: ['Grid battery', 11, 54, 48, 53], 97: ['Gold mine', 11, 54, 48, 53], 98: ['Oil well', 11, 54, 48, 53], 67: ['Glass offices', 12, 52, 52, 53], 68: ['Bronze offices', 12, 52, 52, 53], 69: ['Art Deco', 12, 52, 52, 53], 72: ['Computer factory', 10, 42, 42, 44], 73: ['Car factory', 11, 52, 52, 53], 86: ['Data center', 11, 54, 48, 53], 99: ['Oil refinery', 11, 54, 48, 53], 100: ['Jewelry shop', 11, 54, 48, 53], 80: ['Wood farm', 11, 54, 48, 53], 81: ['Sawmill', 11, 54, 48, 53], 84: ['Waste power', 11, 54, 48, 53], 62: ['Church', 12, 52, 52, 53], 76: ['Airport', 10, 70, 50, 53], 77: ['Grand Prix circuit', 10, 70, 50, 53], 78: ['Amusement park', 10, 70, 50, 53], 90: ['Hotel', 11, 54, 48, 53], 91: ['Convention', 11, 54, 48, 53], 92: ['Museum', 11, 54, 48, 53], 105: ['Cinema', 10, 54, 46, 51], 107: ['City hall', 10, 54, 46, 51], 108: ['Parliament', 10, 54, 46, 51], 109: ['Courthouse', 10, 54, 46, 51], 110: ['Municipal bank', 10, 54, 46, 51], 111: ['Ski resort', 10, 54, 46, 51], 112: ['Golf course', 10, 54, 46, 51], 113: ['Concert hall', 10, 54, 46, 51]}
+const ICONS := {0: 'images/readable/BPMPointerButton-building.png', -1: 'images/readable/BPMBullDozeButton-building.png', -2: 'images/readable/BPMWaterButton-building.png', -3: 'images/readable/BPMEvacuateButton-building.png', 4: 'images/readable/BPMResidence1Button-building.png', 36: 'images/readable/BPMResidence2Button-building.png', 37: 'images/readable/BPMResidence3Button-building.png', 38: 'images/readable/BPMResidence4Button-building.png', 39: 'images/readable/BPMResidence5Button-building.png', 40: 'images/readable/BPMResidence6Button-building.png', 64: 'images/catalog/BuildIvory.png', 65: 'images/catalog/BuildBrick.png', 66: 'images/catalog/BuildSand.png', 101: 'images/tiles/dacha.png', 102: 'images/tiles/villa.png', 103: 'images/tiles/luxuryhome.png', 104: 'images/tiles/residentialtower.png', 106: 'images/tiles/gothic-home.png', 6: 'images/readable/BPMMarketButton-building.png', 5: 'images/readable/BPMFarmButton-building.png', 41: 'images/readable/BPMWaterwellButton-building.png', 53: 'images/readable/BPMCafeButton-building.png', 54: 'images/readable/BPMFoodHallButton-building.png', 79: 'images/tiles/fishing-station.png', 93: 'images/tiles/city-vineyard.png', 94: 'images/tiles/city-winery.png', 95: 'images/tiles/sparkling-cellar.png', 96: 'images/tiles/city-distillery.png', 26: 'images/readable/BPMSchoolButton-building.png', 13: 'images/readable/BPMUniversityButton-building.png', 30: 'images/readable/BPMFireButton-building.png', 22: 'images/readable/BPMHealthButton-building.png', 31: 'images/tiles/lower-revamp10-sports-00.png', 63: 'images/catalog/BuildPolice.png', 70: 'images/tiles/football-stadium.png', 88: 'images/tiles/regional-hospital.png', 89: 'images/tiles/university-campus.png', 7: 'images/readable/BPMTrackButton-building.png', 11: 'images/readable/BPMStreetButton-building.png', 85: 'images/tiles/ev-charging.png', 55: 'images/readable/BPMBusStopButton-building.png', 56: 'images/readable/BPMBusTerminalButton-building.png', 9: 'images/readable/BPMRailButton-building.png', 57: 'images/readable/BPMRailStationButton-building.png', 60: 'images/readable/BPMMetroTrackButton-building.png', 58: 'images/readable/BPMMetroStationButton-building.png', 61: 'images/readable/BPMElevatedTrackButton-building.png', 59: 'images/readable/BPMElevatedStationButton-building.png', 17: 'images/readable/BPMPortButton-building.png', 51: 'images/readable/BPMWarehouseButton-building.png', 71: 'images/tiles/large-warehouse.png', 87: 'images/tiles/delivery-hub.png', 1: 'images/readable/BPMPowerLineButton-building.png', 10: 'images/readable/BPMCoalPSButton-building.png', 2: 'images/readable/BPMSolarPSButton-building.png', 3: 'images/readable/BPMSubstationButton-building.png', 24: 'images/tiles/windmill1w.png', 74: 'images/tiles/nuclear-power.png', 49: 'images/tiles/art01-scale-wind-turbine-00.png', 82: 'images/tiles/utility-solar-farm.png', 83: 'images/tiles/grid-battery.png', 8: 'images/readable/BPMCoalButton-building.png', 15: 'images/readable/BPMOreButton-building.png', 97: 'images/tiles/gold-mine.png', 98: 'images/tiles/oil-well.png', 29: 'images/readable/BPMPotteryButton-building.png', 27: 'images/readable/BPMBlacksmithButton-building.png', 28: 'images/readable/BPMMillButton-building.png', 12: 'images/readable/BPMLIndustryButton-building.png', 18: 'images/readable/BPMHIndustryButton-building.png', 52: 'images/readable/BPMTechCampusButton-building.png', 67: 'images/catalog/BuildGlass.png', 68: 'images/catalog/BuildBronze.png', 69: 'images/catalog/BuildDeco.png', 72: 'images/tiles/computer-factory.png', 73: 'images/tiles/car-factory.png', 86: 'images/tiles/data-center.png', 99: 'images/tiles/oil-refinery.png', 100: 'images/tiles/jewelry-shop.png', 19: 'images/readable/BPMParkButton-building.png', 16: 'images/readable/BPMTipButton-building.png', 20: 'images/readable/BPMRecycleButton-building.png', 14: 'images/readable/BPMCommuneButton-building.png', 75: 'images/readable/BPMCityParkButton-building.png', 80: 'images/tiles/wood-farm.png', 81: 'images/tiles/lumber-sawmill.png', 84: 'images/tiles/waste-energy.png', 25: 'images/readable/BPMMonumentButton-building.png', 23: 'images/readable/BPMRocketButton-building.png', 62: 'images/help-art01/GeorgianChurch-icon.png', 76: 'images/tiles/airport.png', 77: 'images/tiles/racing-circuit.png', 78: 'images/tiles/amusement-park.png', 90: 'images/tiles/city-hotel.png', 91: 'images/tiles/convention-center.png', 92: 'images/tiles/city-museum.png', 105: 'images/tiles/cinema.png', 107: 'images/tiles/gothic-city-hall.png', 108: 'images/tiles/parliament.png', 109: 'images/tiles/courthouse.png', 110: 'images/tiles/municipal-bank.png', 111: 'images/tiles/ski-resort.png', 112: 'images/tiles/golf-course.png', 113: 'images/tiles/concert-hall.png', 114: 'images/tiles/dracula-castle.png', 115: 'images/tiles/lake-resort.png', 116: 'images/tiles/cable-station.png', 117: 'images/tiles/cable-track.png', -10: 'images/readable/BPLandButton-category.png', -11: 'images/readable/BPLandButton-category.png', -12: 'images/readable/BPLandButton-category.png'}
+const CAPTIONS := {64: ['Ivory homes', 12, 52, 52, 53], 65: ['Brick homes', 12, 52, 52, 53], 66: ['Sand homes', 12, 52, 52, 53], 101: ['Dacha', 10, 54, 46, 51], 102: ['Villa', 10, 54, 46, 51], 103: ['Luxury apts.', 10, 54, 46, 51], 104: ['Residential tower', 10, 54, 46, 51], 106: ['Gothic home', 10, 54, 46, 51], 79: ['Fishing dock', 11, 54, 48, 53], 93: ['Vineyard', 11, 54, 48, 53], 94: ['Winery', 11, 54, 48, 53], 95: ['Sparkling wine', 10, 54, 48, 53], 96: ['Distillery', 11, 54, 48, 53], 31: ['Sports Palace', 10, 54, 48, 53], 63: ['Police', 12, 52, 52, 53], 70: ['Football stadium', 10, 42, 42, 44], 88: ['Hospital', 11, 54, 48, 53], 89: ['Adv. campus', 11, 54, 48, 53], 85: ['EV charging', 11, 54, 48, 53], 71: ['Distribution ctr.', 10, 42, 42, 44], 87: ['Delivery hub', 11, 54, 48, 53], 24: ['Local windmill', 11, 52, 52, 53], 74: ['Nuclear power', 11, 52, 52, 53], 49: ['Grid turbine', 11, 52, 52, 53], 82: ['Solar farm', 11, 54, 48, 53], 83: ['Grid battery', 11, 54, 48, 53], 97: ['Gold mine', 11, 54, 48, 53], 98: ['Oil well', 11, 54, 48, 53], 67: ['Glass offices', 12, 52, 52, 53], 68: ['Bronze offices', 12, 52, 52, 53], 69: ['Art Deco', 12, 52, 52, 53], 72: ['Computer factory', 10, 42, 42, 44], 73: ['Car factory', 11, 52, 52, 53], 86: ['Data center', 11, 54, 48, 53], 99: ['Oil refinery', 11, 54, 48, 53], 100: ['Jewelry shop', 11, 54, 48, 53], 80: ['Wood farm', 11, 54, 48, 53], 81: ['Sawmill', 11, 54, 48, 53], 84: ['Waste power', 11, 54, 48, 53], 62: ['Church', 12, 52, 52, 53], 76: ['Airport', 10, 70, 50, 53], 77: ['Grand Prix circuit', 10, 70, 50, 53], 78: ['Amusement park', 10, 70, 50, 53], 90: ['Hotel', 11, 54, 48, 53], 91: ['Convention', 11, 54, 48, 53], 92: ['Museum', 11, 54, 48, 53], 105: ['Cinema', 10, 54, 46, 51], 107: ['City hall', 10, 54, 46, 51], 108: ['Parliament', 10, 54, 46, 51], 109: ['Courthouse', 10, 54, 46, 51], 110: ['Municipal bank', 10, 54, 46, 51], 111: ['Ski resort', 10, 54, 46, 51], 112: ['Golf course', 10, 54, 46, 51], 113: ['Concert hall', 10, 54, 46, 51], 114: ['Castle', 11, 54, 46, 51], 115: ['Lake resort', 11, 54, 46, 51], 116: ['Cable station', 11, 54, 46, 51], 117: ['Cable line', 11, 54, 46, 51], -10: ['Raise land ]', 11, 54, 46, 51], -11: ['Lower land [', 11, 54, 46, 51], -12: ['Level land', 11, 54, 46, 51]}
 const COMMODITY_MAPS := ["Food","Labor","Coal","Goods","Ore","Steel","Waste","Low-voltage power","High-voltage power","Water","Timber","Grapes","Wine","Sparkling wine","Spirits","Computers","Gold","Crude oil","Fuel gas"]
 const SPEED_LABELS := ["Pause", "Play", "Fast", "Max"]
 const SPEEDS := [0.0, 10.0, 26.0, 55.0]
@@ -275,7 +275,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 40   ·   3D Alpha 10",15)
+	_text(menu,Rect2(0,442,360,34),"Preview 41   ·   3D Alpha 11",15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -460,6 +460,9 @@ func _build_hud() -> void:
 
 func _height():
 	showing_height=not showing_height
+	if active and map.relief_enabled:
+		map.toggle_flat_planning()
+		_refresh_hud(true)
 	_report()
 
 func _hide_high():
@@ -524,7 +527,7 @@ func _report():
 	if overlay_index>=11 and overlay_index<11+COMMODITY_MAPS.size():
 		map_info.text="Commodity: "+COMMODITY_MAPS[overlay_index-11]+" · 0 to cycle"
 	if showing_height and map.hover.x>=0:
-		map_info.text="Tile %d, %d   ·   Height %s"%[map.hover.x,map.hover.y,engine.inspect_tile(map.hover).get("altitude","—")]
+		map_info.text="Tile %d, %d   ·   Height %s"%[map.hover.x,map.hover.y,engine.inspect_tile(map.hover).get("relief" if map.relief_enabled else "altitude","—")]
 	if tabs.size()==4:
 		var eco_color:=Color("#e8eeee")
 		if stats.starving_history>0: eco_color=Color("#ed655d")
@@ -808,6 +811,8 @@ func _prepare_city_view() -> void:
 	previous_news=stats.headlines
 	_refresh_catalogue(false)
 	map.map_size = stats.size
+	map.relief_enabled=bool(stats.get("relief_enabled",false))
+	map.flat_planning=false
 	_turn(0)
 	map.center_world()
 	map.center_on(stats.focus)
@@ -1147,7 +1152,7 @@ func _open_build_group(category: String) -> void:
 	for i in ids.size():
 		var id:int=ids[i]
 		var rect:=Rect2(17+99*(i%3),62+80*floori(i/3.0),88,76)
-		var tip:String={0:"Inspect",-1:"Bulldoze",-2:"Water",-3:"Evacuate"}.get(id,"")
+		var tip:String={0:"Inspect",-1:"Bulldoze",-2:"Water",-3:"Evacuate",-10:"Raise",-11:"Lower",-12:"Level 3×3"}.get(id,"")
 		var b:=_key(build_panel,rect,tip,_pick_build_tool.bind(id) if id>0 else _set_tool.bind(id),"plate",ICONS[id],id)
 		b.toggle_mode=true
 		b.set_pressed_no_signal(id==current_tool)
@@ -1199,16 +1204,17 @@ func _set_tool(id: int) -> void:
 	map.zone_start = INVALID_TILE
 	map.zone_type = district_type if id==DISTRICT_ZONE else (9 if id==MAYOR_ZONE else 0)
 	map.can_place=true
-	map.footprint = int(catalogue[id].size) if catalogue.has(id) else 1
+	map.centered_footprint=id==-12
+	map.footprint = int(catalogue[id].size) if catalogue.has(id) else (3 if id==-12 else 1)
 	map.hover=INVALID_TILE
 	map.coverage_key=0
-	if id == 60 or id == 61:
-		map.layer = 2 if id == 60 else 3
+	if id in [60,61,117]:
+		map.layer = 2 if id==60 else (3 if id==61 else 4)
 		map.mark_dirty()
 	elif id > 0 and map.layer > 1:
 		map.layer = 0
 		map.mark_dirty()
-	var labels := {QUERY: "Query Tool", BULLDOZE: "Bulldoze", FLOOD: "Water", EVACUATE: "Evacuate", PAN: "Pan", MAYOR_ZONE: "Mayor’s work area", DISTRICT_ZONE: "Draw district"}
+	var labels := {QUERY: "Query Tool", BULLDOZE: "Bulldoze", FLOOD: "Water", EVACUATE: "Evacuate", PAN: "Pan", MAYOR_ZONE: "Mayor’s work area", DISTRICT_ZONE: "Draw district",-10:"Raise terrain",-11:"Lower terrain",-12:"Level terrain (3×3)"}
 	tool_label.text = catalogue[id].name if catalogue.has(id) else labels.get(id, "")
 
 
@@ -1271,7 +1277,7 @@ func _process(delta: float) -> void:
 				if current_tool==DISTRICT_ZONE:
 					map.can_place=map.can_place and engine.districts().size()<12 and (park_start==INVALID_TILE or (candidate.x!=start.x and candidate.y!=start.y))
 			else:
-				map.can_place = current_tool <= 0 or engine.build_check(current_tool, candidate).is_empty()
+				map.can_place = (current_tool <= 0 and current_tool not in [-10,-11,-12]) or engine.build_check(current_tool, candidate).is_empty()
 	else:
 		map.hover = INVALID_TILE
 
@@ -1334,6 +1340,8 @@ func _update_rain_fade():
 
 func _apply_sky() -> void:
 	map.darkness = float(stats.darkness) / 1000.0
+	map.castle_tile=stats.get("castle",INVALID_TILE)
+	map.castle_visit=stats.get("castle_visit",INVALID_TILE)
 	map.mayor_zone_start=stats.mayor_zone_start
 	map.mayor_zone_end=stats.mayor_zone_end
 	if stats.mayor_district>=0 and stats.mayor_district<map.districts.size():
@@ -1459,6 +1467,13 @@ func _unhandled_input(event: InputEvent) -> void:
 					_notice("Sky: "+["Automatic cycle","Permanent day","Permanent night"][int(engine.snapshot().sky_mode)])
 				else: _open_budget()
 			KEY_B: _set_tool(BULLDOZE)
+			KEY_T:
+				map.toggle_flat_planning()
+				_refresh_hud(true)
+				_notice("Flat planning" if map.flat_planning else "Natural terrain")
+			KEY_BRACKETLEFT,KEY_BRACKETRIGHT,KEY_BACKSLASH:
+				if not map.fly and map.relief_enabled:
+					_use_tool(map.tile_under_pointer(),-11 if event.keycode==KEY_BRACKETLEFT else (-10 if event.keycode==KEY_BRACKETRIGHT else -12))
 			KEY_QUOTELEFT: _map_mode(0)
 			KEY_0: _commodity_map()
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9:
@@ -1492,16 +1507,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				if current_tool==QUERY and event.double_click and _market_at(drag_tile):
 					get_viewport().set_input_as_handled()
 					return
-				if current_tool in [1,7,9,11,60,61,BULLDOZE,FLOOD] and _valid_tile(drag_tile):
+				if current_tool in [1,7,9,11,60,61,117,BULLDOZE,FLOOD] and _valid_tile(drag_tile):
 					build_drag=true
 					route_origin=drag_tile
 					route_y_first=event.ctrl_pressed
 					_update_route(drag_tile)
 				elif current_tool == PAN:
 					pan_held = true
-				elif current_tool in [PARK,MAYOR_ZONE,DISTRICT_ZONE]:
-					park_start = drag_tile
-					map.zone_start = drag_tile
+				elif current_tool in [PARK,MAYOR_ZONE,DISTRICT_ZONE] and _valid_tile(drag_tile):
+					if park_start == INVALID_TILE:
+						park_start = drag_tile
+						map.zone_start = drag_tile
 				else:
 					_use_tool(drag_tile, current_tool)
 			MOUSE_BUTTON_RIGHT: pan_held=true; _cancel_route()
@@ -1538,7 +1554,7 @@ func _input(event: InputEvent) -> void:
 			if park_start != INVALID_TILE:
 				var end: Vector2i = map.tile_under_pointer()
 				# Releasing over HUD cancels the preview.
-				if get_viewport().gui_get_hovered_control() == null and not is_instance_valid(modal):
+				if get_viewport().gui_get_hovered_control() == null and not is_instance_valid(modal) and _valid_tile(end):
 					if current_tool==PARK:
 						_place_park(park_start,end)
 					elif current_tool==DISTRICT_ZONE:
@@ -1547,8 +1563,10 @@ func _input(event: InputEvent) -> void:
 						engine.set_mayor_zone(park_start,end)
 						_set_tool(QUERY)
 						_open_mayor(3)
-				park_start = INVALID_TILE
-				map.zone_start = INVALID_TILE
+				if _valid_tile(end) or get_viewport().gui_get_hovered_control()!=null or is_instance_valid(modal):
+					park_start = INVALID_TILE
+					map.zone_start = INVALID_TILE
+				else:_notice("Select a valid end tile, or press Escape to cancel")
 			if build_drag and get_viewport().gui_get_hovered_control()==null and not is_instance_valid(modal):
 				_commit_route(map.tile_under_pointer())
 			_cancel_route()
@@ -1588,7 +1606,11 @@ func _route_allowed(tile:Vector2i)->bool:
 	return current_tool<=0 or engine.build_check(current_tool,tile).is_empty()
 
 func _update_route(end:Vector2i):
-	if not _valid_tile(end) or route_origin==INVALID_TILE or end==route_end:return
+	if not _valid_tile(end) or route_origin==INVALID_TILE:
+		map.clear_route()
+		route_end=INVALID_TILE
+		return
+	if end==route_end:return
 	route_end=end
 	var tiles:=_route_tiles(route_origin,end,route_y_first,current_tool==BULLDOZE)
 	var valid:=PackedByteArray()
@@ -1603,6 +1625,7 @@ func _commit_route(end:Vector2i):
 		if _route_allowed(tile):
 			if engine.edit_tile(current_tool,tile,map.layer).is_empty(): built+=1
 	if built:
+		if current_tool in [7,9,11]: engine.grade_routes(Rect2i(route_origin.min(end), (route_origin-end).abs()+Vector2i.ONE))
 		map.mark_dirty()
 		_effect("Build1.wav",-6.0)
 		_notice("%d tiles edited"%built)
@@ -2207,7 +2230,7 @@ func _focus_advice(tile: Vector2i) -> void:
 	map.center_on(origin+Vector2i.ONE*floori(width*0.5))
 	selected=INVALID_TILE
 	_select(origin)
-	location_marker.mark(map.camera,origin,width)
+	location_marker.mark(map.camera,origin,width,map)
 
 
 func _open_budget(tab:=0)->void:
@@ -2332,10 +2355,11 @@ func _comma(value: int) -> String:
 		i -= 3
 	return ("−" if value < 0 else "") + result
 
-const TOPICS := {0: 'query', -1: 'bulldoze', -2: 'river', -3: 'evacuate', 4: 'residential', 36: 'residential', 37: 'residential', 38: 'residential', 39: 'residential', 40: 'residential', 64: 'ivory-homes', 65: 'brick-homes', 66: 'sand-homes', 106: 'gothic-home', 101: 'dacha', 102: 'villa', 103: 'luxury-apartments', 104: 'residential-skyscraper', 6: 'market', 5: 'farm', 41: 'waterwell', 53: 'cafe', 54: 'foodhall', 79: 'fishing-station', 93: 'city-vineyard', 94: 'city-winery', 95: 'sparkling-cellar', 96: 'city-distillery', 26: 'school', 13: 'university', 30: 'firestation', 22: 'health', 31: 'cricket', 63: 'police', 70: 'football-stadium', 88: 'regional-hospital', 89: 'university-campus', 7: 'track', 11: 'road', 85: 'ev-charging', 55: 'bus-stop', 56: 'bus-terminal', 9: 'rail', 57: 'rail-station', 60: 'metro-track', 58: 'metro-station', 61: 'elevated-track', 59: 'elevated-station', 17: 'port', 51: 'warehouse', 71: 'distribution-center', 87: 'delivery-hub', 1: 'powerline', 10: 'powerscoal', 2: 'powerssolar', 3: 'substation', 24: 'windmill', 49: 'windmill', 74: 'nuclear-power', 82: 'utility-solar-farm', 83: 'grid-battery', 8: 'coalmine', 15: 'oremine', 97: 'gold-mine', 98: 'oil-well', 29: 'pottery', 27: 'blacksmith', 28: 'mill', 12: 'industryl', 18: 'industryh', 52: 'technology-campus', 67: 'glass-offices', 68: 'bronze-offices', 69: 'deco-offices', 72: 'computer-factory', 73: 'car-factory', 86: 'data-center', 99: 'oil-refinery', 100: 'jewelry-shop', 19: 'park', 75: 'city-park', 16: 'tip', 20: 'recycle', 14: 'commune', 80: 'wood-farm', 81: 'lumber-sawmill', 84: 'waste-energy', 25: 'monument', 23: 'rocket', 62: 'church', 76: 'airport', 77: 'racing-circuit', 78: 'amusement-park', 90: 'city-hotel', 91: 'convention-center', 92: 'city-museum', 107: 'city-hall', 108: 'parliament', 105: 'cinema', 109: 'courthouse', 110: 'municipal-bank', 111: 'ski-resort', 112: 'golf-course', 113: 'concert-hall'}
+const TOPICS := {0: 'query', -1: 'bulldoze', -2: 'river', -3: 'evacuate', 4: 'residential', 36: 'residential', 37: 'residential', 38: 'residential', 39: 'residential', 40: 'residential', 64: 'ivory-homes', 65: 'brick-homes', 66: 'sand-homes', 106: 'gothic-home', 101: 'dacha', 102: 'villa', 103: 'luxury-apartments', 104: 'residential-skyscraper', 6: 'market', 5: 'farm', 41: 'waterwell', 53: 'cafe', 54: 'foodhall', 79: 'fishing-station', 93: 'city-vineyard', 94: 'city-winery', 95: 'sparkling-cellar', 96: 'city-distillery', 26: 'school', 13: 'university', 30: 'firestation', 22: 'health', 31: 'cricket', 63: 'police', 70: 'football-stadium', 88: 'regional-hospital', 89: 'university-campus', 7: 'track', 11: 'road', 85: 'ev-charging', 55: 'bus-stop', 56: 'bus-terminal', 9: 'rail', 57: 'rail-station', 60: 'metro-track', 58: 'metro-station', 61: 'elevated-track', 59: 'elevated-station', 17: 'port', 51: 'warehouse', 71: 'distribution-center', 87: 'delivery-hub', 1: 'powerline', 10: 'powerscoal', 2: 'powerssolar', 3: 'substation', 24: 'windmill', 49: 'windmill', 74: 'nuclear-power', 82: 'utility-solar-farm', 83: 'grid-battery', 8: 'coalmine', 15: 'oremine', 97: 'gold-mine', 98: 'oil-well', 29: 'pottery', 27: 'blacksmith', 28: 'mill', 12: 'industryl', 18: 'industryh', 52: 'technology-campus', 67: 'glass-offices', 68: 'bronze-offices', 69: 'deco-offices', 72: 'computer-factory', 73: 'car-factory', 86: 'data-center', 99: 'oil-refinery', 100: 'jewelry-shop', 19: 'park', 75: 'city-park', 16: 'tip', 20: 'recycle', 14: 'commune', 80: 'wood-farm', 81: 'lumber-sawmill', 84: 'waste-energy', 25: 'monument', 23: 'rocket', 62: 'church', 76: 'airport', 77: 'racing-circuit', 78: 'amusement-park', 90: 'city-hotel', 91: 'convention-center', 92: 'city-museum', 107: 'city-hall', 108: 'parliament', 105: 'cinema', 109: 'courthouse', 110: 'municipal-bank', 111: 'ski-resort', 112: 'golf-course', 113: 'concert-hall', 114: 'dracula-castle', 115: 'lake-resort', 116: 'cable-station', 117: 'cable-track'}
 func _icon_input(event:InputEvent,id:int):
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
-		_open_help(TOPICS[id])
+		if TOPICS.has(id):_open_help(TOPICS[id])
+		elif id in [-10,-11,-12]:_show_modal_alert({"title":"Earthworks","text":"Raise or lower clear land by one level, or level a 3×3 area to its centre. $50 per changed tile-level. Water and occupied infrastructure are protected.","icon":"info"})
 
 func _market_at(tile:Vector2i)->bool:
 	if not _valid_tile(tile):return false

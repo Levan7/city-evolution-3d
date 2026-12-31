@@ -39,7 +39,8 @@
 #include "lintypes.hpp"      // for Construction, ConstructionGroup
 #include "messages.hpp"      // for OutOfMoneyMessage, FireStartedMessage
 #include "stats.hpp"         // for Stat, Stats
-#include "world.hpp"         // for Map, World, MapTile
+#include "world.hpp"
+#include "terrain.hpp"         // for Map, World, MapTile
 
 void
 World::income(int amt, Stat<int>& account) {
@@ -205,12 +206,13 @@ Map::connect_rivers(int x, int y) {
 
   std::deque<MapPoint> line;
 
-  if(map(point)->is_lake() && (
-    map(point.n())->is_river() ||
-    map(point.s())->is_river() ||
-    map(point.e())->is_river() ||
-    map(point.w())->is_river()
-  )) {
+  const auto sameLevel=[&map](MapPoint a,MapPoint b) {
+    return map.is_inside(b) && map(a)->relief==map(b)->relief;
+  };
+  bool joinsRiver=false;
+  for(auto q:{point.n(),point.s(),point.e(),point.w()})
+    if(sameLevel(point,q) && map(q)->is_river()) joinsRiver=true;
+  if(map(point)->is_lake() && joinsRiver) {
     map(point)->flags |= FLAG_IS_RIVER;
     line.push_back(point);
   }
@@ -218,9 +220,10 @@ Map::connect_rivers(int x, int y) {
   while(!line.empty()) {
     MapPoint p = line.front();
     line.pop_front();
-    // TODO: make sure we don't go outside the map
+    // A lake can join a river at its own level only. A waterfall is not
+    // a channel for shipping, even when a neighbouring tile is flooded.
     for(MapPoint p1 : {p.n(), p.s(), p.e(), p.w()})
-      if(map(p1)->is_lake()) {
+      if(sameLevel(p,p1) && map(p1)->is_lake()) {
         map(p1)->flags |= FLAG_IS_RIVER;
         line.push_back(p1);
       }
@@ -305,6 +308,7 @@ Map::find_group(MapPoint p, unsigned short group) {
  */
 bool
 Map::is_bare_area(MapPoint point, int size) {
+  if(!Terrain::buildableFootprint(*this,point,size)) return false;
   for(int i = 0; i < size; i++)
   for(int j = 0; j < size; j++) {
     MapPoint p = point.s(i).e(j);

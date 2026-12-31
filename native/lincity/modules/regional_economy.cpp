@@ -62,14 +62,17 @@ void updateRegionalEconomy(World& world) {
     if(type == GROUP_AIRPORT || type == GROUP_RACING_CIRCUIT || type == GROUP_AMUSEMENT_PARK || type == GROUP_CINEMA) {
       if(static_cast<const CityBusiness*>(building)->operating)
         type == GROUP_AIRPORT ? ++airports : ++attractions;
+    } else if(type == GROUP_DRACULA_CASTLE) {
+      ++attractions;
+      seasonalDemand += 2; // independent historic attraction, all seasons
     } else if(type == GROUP_FOOTBALL) {
       if(building->commodityProd[STUFF_LABOR] < 0) ++attractions;
     } else if(type == GROUP_MUSEUM || type == GROUP_CONVENTION_CENTER || type == GROUP_HOTEL ||
-              type == GROUP_SKI_RESORT || type == GROUP_GOLF_COURSE || type == GROUP_CONCERT_HALL) {
+              type == GROUP_SKI_RESORT || type == GROUP_GOLF_COURSE || type == GROUP_CONCERT_HALL || type == GROUP_LAKE_RESORT) {
       if(static_cast<const RiverIndustry*>(building)->operating) {
         type == GROUP_HOTEL ? ++hotels : ++attractions;
         if((type == GROUP_SKI_RESORT && season == 0) ||
-           (type == GROUP_GOLF_COURSE && season == 2)) seasonalDemand += 2;
+           ((type == GROUP_GOLF_COURSE || type == GROUP_LAKE_RESORT) && season == 2)) seasonalDemand += 2;
       }
     }
     if(type == GROUP_CITY_PARK && static_cast<const Parkland*>(building)->tileStyle()==4 &&
@@ -92,6 +95,9 @@ void updateRegionalEconomy(World& world) {
       case GROUP_SOLAR_POWER: case GROUP_SOLAR_FARM: case GROUP_WIND_POWER:
       case GROUP_NUCLEAR_POWER: gridClean += output; break;
     }
+  }
+  if(world.map.is_visible(world.map.castle) && world.map(world.map.castle)->haunted) {
+    ++attractions; seasonalDemand += 2;
   }
   attractions += parkAttractions;
   state.tourismProviders = attractions;

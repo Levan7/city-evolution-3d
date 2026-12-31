@@ -56,8 +56,8 @@ func run():
 			if id>0:
 				assert(ids.has(id),"Missing native group %s"%id)
 				assert(ids[id].size>0 and ids[id].cost>=0 and ids[id].has("tech"))
-	assert(total==104)
-	print("PASS all 104 tool entries; native group metadata for each construction tool")
+	assert(total==111)
+	print("PASS all 111 tool entries; native group metadata for each construction tool")
 	for i in range(11,30):
 		assert(g.engine.map_overlay(i).size()==100*100*3)
 	var before_revision:int=g.engine.map_revision()
