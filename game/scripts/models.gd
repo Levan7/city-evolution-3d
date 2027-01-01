@@ -55,6 +55,7 @@ uniform float dusk = 0.0;
 uniform float holiday_glow = 0.0;
 uniform float wetness = 0.0;
 uniform float wind_strength = 0.0;
+uniform float motion_scale = 1.0;
 uniform float cloud_cover = 0.0;
 uniform vec2 cloud_drift = vec2(0.0);
 uniform sampler2D cloud_map : repeat_enable, filter_linear_mipmap;
@@ -76,7 +77,7 @@ void vertex(){
 	// Use the undisplaced position for material sampling, so snow stays put.
 	if(CUSTOM0.x>0.001 && wind_strength>0.001){
 		vec3 root=(MODEL_MATRIX*vec4(CUSTOM0.y,0.0,CUSTOM0.z,1.0)).xyz;
-		float gust=0.58+0.34*sin(TIME*1.8+dot(root.xz,vec2(0.31,0.24)))+0.12*sin(TIME*3.7+root.z*0.66);
+		float gust=0.58+0.34*sin((TIME*motion_scale)*1.8+dot(root.xz,vec2(0.31,0.24)))+0.12*sin((TIME*motion_scale)*3.7+root.z*0.66);
 		VERTEX.xz+=vec2(1.0,0.42)*(CUSTOM0.x*wind_strength*gust);
 	}
 }
@@ -205,7 +206,7 @@ void fragment(){
 	// Decorative fountains/ponds keep a small animated glint, while real
 	// map water uses its dedicated material and never enters the snow path.
 	if(pigment.a>0.10 && pigment.a<0.14 && up>0.6) {
-		float ripple=0.5+0.5*sin(wp.x*24.0+wp.z*17.0-TIME*2.2);
+		float ripple=0.5+0.5*sin(wp.x*24.0+wp.z*17.0-(TIME*motion_scale)*2.2);
 		tint=mix(vec3(0.18,0.34,0.48),vec3(0.38,0.56,0.63),ripple*0.35);
 	}
 
@@ -219,7 +220,7 @@ void fragment(){
 		EMISSION=OUTPUT_IS_SRGB ? lit : srgb_to_linear(lit);
 	}
 	if(pigment.a>0.96 && pigment.a<0.995){
-		float twinkle=0.88+0.12*sin(TIME*2.7+wp.x*4.2+wp.z*3.1);
+		float twinkle=mix(1.0,0.88+0.12*sin((TIME*motion_scale)*2.7+wp.x*4.2+wp.z*3.1),motion_scale);
 		vec3 emission_linear=srgb_to_linear(pigment.rgb)*(0.32+holiday_glow*3.10)*twinkle;
 		EMISSION=OUTPUT_IS_SRGB ? linear_to_srgb(emission_linear) : emission_linear;
 	} else if(pigment.a>0.565 && pigment.a<0.595){
