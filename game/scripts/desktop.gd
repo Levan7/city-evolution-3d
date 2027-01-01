@@ -117,6 +117,7 @@ func setup(g,which:String):
 				game._check(row,"Street traffic",game.stats.traffic,func(on): game.engine.set_policy("traffic",int(on)))
 				game._check(row,"Pedestrians",game.stats.pedestrians,func(on): game.engine.set_policy("pedestrians",int(on)))
 				game._check(row,"Hide buildings",game.map.hide_buildings,func(_on): game._hide_high())
+			game._key(holder,Rect2(456,740,540,40),"Advanced graphics…",game._open_graphics)
 			settings()
 		_:
 			game._key(holder,Rect2(760,355,280,44),"Browse files…",game._file_picker.bind(page=="savegame"))
@@ -157,7 +158,8 @@ func world():
 	fields.WorldSeedInput.editable=scenario<0
 	fields.WorldGoal.text=game.GOALS[goal]
 	fields.Relief.text="Terrain: "+["Flat","Rolling hills","Mountainous","Alpine"][relief]
-	fields.Castle.text="Summit castle: "+("ON" if castle else "OFF")
+	fields.Castle.text="Dracula’s Castle: "+("ON" if castle else "OFF")
+	fields.Castle.tooltip_text="Optional private Gothic castle on suitable high ground, with tourism and occasional supernatural stories. No city construction charge."
 	fields.Relief.disabled=scenario>=0 or land==4
 	fields.Castle.disabled=scenario>=0 or land==4 or relief==0
 	fields.StartButton.text="Open city" if scenario>=0 else "Create World"

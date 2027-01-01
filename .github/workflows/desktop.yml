@@ -40,12 +40,13 @@ jobs:
           ccache --max-size 400M
           cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache 2>&1 | tee "$RUNNER_TEMP/native-configure.log"
-          cmake --build build --target city_bridge catalogue_smoke preview39_hotfix1 preview40 preview40_hotfix1 preview41_terrain_integration transit_integration --parallel 2 2>&1 | tee "$RUNNER_TEMP/native-build.log"
+          cmake --build build --target city_bridge catalogue_smoke preview39_hotfix1 preview40 preview40_hotfix1 preview41_terrain_integration transit_integration preview41_hotfix2 --parallel 2 2>&1 | tee "$RUNNER_TEMP/native-build.log"
           ./build/catalogue_smoke 2>&1 | tee "$RUNNER_TEMP/catalogue-smoke.log"
           ./build/preview40
           ./build/preview40_hotfix1
           ./build/preview41_terrain_integration
           ./build/transit_integration
+          ./build/preview41_hotfix2
           ./build/preview39_hotfix1 2>&1 | tee "$RUNNER_TEMP/preview39-hotfix1.log"
           test -s game/bin/city_bridge.so
           ldd game/bin/city_bridge.so
@@ -74,7 +75,7 @@ jobs:
           ln -s "$HOME/.local/share/godot/export_templates" "$XDG_DATA_HOME/godot/export_templates"
           "$GODOT_EXE" --headless --path game --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/import.log"; then exit 1; fi
-          for test in click_check parity_test civic_test integration hud_test scenarios_test alpha6_test alpha7_test alpha8_test alpha9_test alpha91_test alpha92_test alpha93_test alpha95_test alpha96_test alpha97_test alpha98_test alpha40_test alpha101_test alpha103_test alpha41_test; do
+          for test in click_check parity_test civic_test integration hud_test scenarios_test alpha6_test alpha7_test alpha8_test alpha9_test alpha91_test alpha92_test alpha93_test alpha95_test alpha96_test alpha97_test alpha98_test alpha40_test alpha101_test alpha103_test alpha41_test alpha4112_test; do
             timeout 180 "$GODOT_EXE" --headless --path game -s "$test.gd" 2>&1 | tee "$RUNNER_TEMP/$test.log"
             grep -q '^PASS' "$RUNNER_TEMP/$test.log"
             if grep -E 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/$test.log"; then exit 1; fi
@@ -131,11 +132,14 @@ jobs:
           CE_TEST_EMPTY_PROFILE: "1"
           CE_TERRAIN_VISUAL_OUTPUT: ${{ runner.temp }}/preview41-terrain.png
           CE_TERRAIN_NOTIFICATION_OUTPUT: ${{ runner.temp }}/preview41-notification.png
+          CE_TERRAIN_BANNER_OUTPUT: ${{ runner.temp }}/preview41-banner.png
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           timeout 240 xvfb-run -a -s "-screen 0 1280x800x24" "$GODOT_EXE" --path game --rendering-method gl_compatibility --rendering-driver opengl3 --display-driver x11 --audio-driver Dummy --resolution 1280x800 -s alpha41_test.gd 2>&1 | tee "$RUNNER_TEMP/preview41-visual.log"
           grep -q 'PASS rendered Preview 41 alpine terrain' "$RUNNER_TEMP/preview41-visual.log"
           grep -q 'PASS rendered first notification' "$RUNNER_TEMP/preview41-visual.log"
+          grep -q 'PASS rendered first news banner' "$RUNNER_TEMP/preview41-visual.log"
+          test -s "$RUNNER_TEMP/preview41-banner.png"
           test -s "$RUNNER_TEMP/preview41-terrain.png"
           test -s "$RUNNER_TEMP/preview41-notification.png"
           if grep -Ei 'SCRIPT ERROR|^ERROR:|shader compilation error|shader error' "$RUNNER_TEMP/preview41-visual.log"; then exit 1; fi
@@ -192,7 +196,7 @@ jobs:
           curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool.AppImage"
           curl --fail --location --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o "$RUNNER_TEMP/runtime-x86_64"
           chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
-          image="linux-release/CityEvolution-41-Godot3D-Alpha11.1-Linux-x86_64.AppImage"
+          image="linux-release/CityEvolution-41-Godot3D-Alpha11.2-Linux-x86_64.AppImage"
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool.AppImage" --no-appstream --runtime-file "$RUNNER_TEMP/runtime-x86_64" "$RUNNER_TEMP/CityEvolution3D.AppDir" "$image"
           chmod +x "$image"
           test -s "$image"
@@ -208,7 +212,7 @@ jobs:
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-41-Godot3D-Alpha11.1-Linux-AppImage
+          name: CityEvolution-41-Godot3D-Alpha11.2-Linux-AppImage
           path: linux-release/
           if-no-files-found: error
 
@@ -244,12 +248,13 @@ jobs:
           export CCACHE_DIR="$(pwd)/.ccache"
           ccache --max-size 400M
           cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
-          cmake --build build --target city_bridge catalogue_smoke preview39_hotfix1 preview40 preview40_hotfix1 preview41_terrain_integration transit_integration --parallel 3
+          cmake --build build --target city_bridge catalogue_smoke preview39_hotfix1 preview40 preview40_hotfix1 preview41_terrain_integration transit_integration preview41_hotfix2 --parallel 3
           ./build/catalogue_smoke.exe || exit 1
           ./build/preview40.exe || exit 1
           ./build/preview40_hotfix1.exe || exit 1
           ./build/preview41_terrain_integration.exe || exit 1
           ./build/transit_integration.exe || exit 1
+          ./build/preview41_hotfix2.exe || exit 1
           ./build/preview39_hotfix1.exe || exit 1
           test -s game/bin/city_bridge.dll
           # Select the saved renderer before creating the game window.
@@ -278,7 +283,7 @@ jobs:
           & $env:GODOT_EXE --headless --path game --import
           if ($LASTEXITCODE -ne 0) { throw 'Godot import failed' }
           $env:CE_TEST_EMPTY_PROFILE = "1"
-          foreach ($script in @('click_check.gd','parity_test.gd','civic_test.gd','integration.gd','hud_test.gd','scenarios_test.gd','alpha6_test.gd','alpha7_test.gd','alpha8_test.gd','alpha9_test.gd','alpha91_test.gd','alpha92_test.gd','alpha93_test.gd','alpha95_test.gd','alpha96_test.gd','alpha97_test.gd','alpha98_test.gd','alpha40_test.gd','alpha101_test.gd','alpha103_test.gd','alpha41_test.gd')) {
+          foreach ($script in @('click_check.gd','parity_test.gd','civic_test.gd','integration.gd','hud_test.gd','scenarios_test.gd','alpha6_test.gd','alpha7_test.gd','alpha8_test.gd','alpha9_test.gd','alpha91_test.gd','alpha92_test.gd','alpha93_test.gd','alpha95_test.gd','alpha96_test.gd','alpha97_test.gd','alpha98_test.gd','alpha40_test.gd','alpha101_test.gd','alpha103_test.gd','alpha41_test.gd','alpha4112_test.gd')) {
             & $env:GODOT_EXE --headless --path game -s $script 2>&1 | Tee-Object -FilePath "$script.log"
             if ($LASTEXITCODE -ne 0 -or !(Select-String "$script.log" -Pattern '^PASS') -or (Select-String "$script.log" -Pattern 'SCRIPT ERROR|^ERROR:')) { throw "$script failed" }
           }
@@ -301,7 +306,7 @@ jobs:
           if ($proc.ExitCode -ne 0 -or !(Select-String $log -Pattern 'Title ready') -or (Select-String $log -Pattern 'SCRIPT ERROR|^ERROR:')) { throw 'Exported EXE startup failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: CityEvolution-41-Godot3D-Alpha11.1-Windows
+          name: CityEvolution-41-Godot3D-Alpha11.2-Windows
           path: windows-release/
       - name: Upload Windows diagnostics
         if: always()

@@ -26,6 +26,11 @@
 #include <numeric>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 using namespace godot;
 
@@ -297,6 +302,8 @@ public:
         ClassDB::bind<&CityEvolutionEngine::save_city>("save_city", &CityEvolutionEngine::save_city);
         ClassDB::bind<&CityEvolutionEngine::coverage>("coverage", &CityEvolutionEngine::coverage);
         ClassDB::bind<&CityEvolutionEngine::catalogue>("catalogue", &CityEvolutionEngine::catalogue);
+        ClassDB::bind<&CityEvolutionEngine::freight_report>("freight_report", &CityEvolutionEngine::freight_report);
+        ClassDB::bind<&CityEvolutionEngine::terrain_brush>("terrain_brush", &CityEvolutionEngine::terrain_brush);
         ClassDB::bind<&CityEvolutionEngine::build_check>("build_check", &CityEvolutionEngine::build_check);
         ClassDB::bind<&CityEvolutionEngine::edit_tile>("edit_tile", &CityEvolutionEngine::edit_tile);
         ClassDB::bind<&CityEvolutionEngine::advance>("advance", &CityEvolutionEngine::advance);
@@ -442,7 +449,12 @@ public:
         pending += ".tmp";
         try {
             world->save(pending);
+            #ifdef _WIN32
+            if(!MoveFileExW(pending.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                throw std::system_error(int(GetLastError()),std::system_category(),"Could not replace save");
+#else
             std::filesystem::rename(pending, file);
+#endif
             return {};
         } catch (const std::exception& e) {
             std::error_code ignored;
@@ -508,6 +520,43 @@ public:
         }
         if(mode>=0) for(const auto& [key,steps]:TransitSystem::walkingArea(*world,point(tile),group->size,mode))
             append(key%world->map.len(),key/world->map.len(),steps==0?4:2);
+        return out;
+    }
+
+    Dictionary terrain_brush(int id, Vector2i tile, int size, bool apply) {
+        Dictionary out;
+        int cost=0;
+        std::string error="Choose a terrain tool.";
+        if(world && id>=-12 && id<=-10) {
+            error=Terrain::brush(*world,point(tile),id==-10?Terrain::Edit::Raise:id==-11?Terrain::Edit::Lower:Terrain::Edit::Flatten,size,apply,cost);
+            if(apply && error.empty()) river_refresh_at=0;
+        }
+        out["error"]=gd(error);
+        out["cost"]=cost;
+        return out;
+    }
+
+    Dictionary freight_report() const {
+        Dictionary out;
+        if(!world) return out;
+        const auto& f=world->freightDiagnostics;
+        out["day"]=f.day;
+        out["warehouses"]=f.warehouses;
+        out["connected"]=f.connected;
+        out["goods_ready"]=CityEvolution::goodsReadiness(*world);
+        out["labor_ready"]=CityEvolution::laborReadiness(*world);
+        Array rows;
+        for(auto c:freightCommodities) {
+            Dictionary row;
+            row["name"]=gd(commodityName(c));
+            row["cart"]=f.byCart[c];
+            row["route"]=f.byRoute[c];
+            row["used"]=f.routeUsed[c];
+            row["capacity"]=f.routeCapacity[c];
+            row["saturated"]=f.saturatedTiles[c];
+            rows.append(row);
+        }
+        out["rows"]=rows;
         return out;
     }
 
@@ -1676,8 +1725,8 @@ public:
         Array stock;
         for (auto commodity : {STUFF_FOOD,STUFF_LABOR,STUFF_GOODS,STUFF_COAL,STUFF_ORE,STUFF_STEEL}) {
             const auto& inv = h.inventory[commodity];
-            if (commodity == STUFF_GOODS) {
-                const int ready = CityEvolution::goodsReadiness(*world);
+            if (commodity == STUFF_GOODS || commodity == STUFF_LABOR) {
+                const int ready = commodity==STUFF_GOODS?CityEvolution::goodsReadiness(*world):CityEvolution::laborReadiness(*world);
                 stock.append(ready < 0 ? -1.0 : ready/10.0);
             } else stock.append(inv.empty()||!inv.front().capacity ? 0.0 : 100.0*inv.front().amount/inv.front().capacity);
         }

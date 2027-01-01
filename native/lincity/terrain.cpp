@@ -407,15 +407,18 @@ void gradeFoundation(Map& m,MapPoint p,int size) {
   const int target=(sum+size*size/2)/(size*size);
   for(int y=0;y<size;++y) for(int x=0;x<size;++x) m(p.e(x).s(y))->relief=target;
 }
-std::string edit(World& w, MapPoint p, Edit action) {
+std::string brush(World& w, MapPoint p, Edit action, int size, bool apply, int& cost) {
   auto& m=w.map;
+  cost=0;
   if(!m.reliefEnabled) return "Terraforming is available in Natural relief worlds.";
   if(!m.is_visible(p)) return "Select land inside the map.";
-  const int radius=action==Edit::Flatten?1:0;
-  const int target=m(p)->relief+(action==Edit::Raise?1:action==Edit::Lower?-1:0);
-  if(target<0||target>maxLevel) return "Terrain height limit reached.";
+  if(size<1 || size>9 || size%2==0) return "Invalid brush size.";
+  const int radius=size/2;
   auto inside=[&](MapPoint q){return std::abs(q.x-p.x)<=radius&&std::abs(q.y-p.y)<=radius;};
-  int cost=0;
+  auto target=[&](MapPoint q){
+    return action==Edit::Flatten?m(p)->relief:m(q)->relief+(action==Edit::Raise?1:-1);
+  };
+  const int flat=m(p)->relief;
   for(int y=-radius;y<=radius;++y) for(int x=-radius;x<=radius;++x) {
     auto q=p.e(x).s(y);
     if(!m.is_visible(q)) return "Keep the terraforming area inside the map.";
@@ -424,21 +427,33 @@ std::string edit(World& w, MapPoint p, Edit action) {
     if(!t->is_bare() || w.overheadPowerLines.count(id) ||
        w.transit.tunnels.count(id) || w.transit.viaducts.count(id) || w.transit.cables.count(id))
       return "Clear land only; water, buildings, networks and the castle are protected.";
+    const int h=target(q);
+    if(h<0||h>maxLevel) return "Terrain height limit reached.";
     for(auto next:{q.e(),q.w(),q.n(),q.s()}) {
-      if(!m.is_inside(next)||inside(next)) continue;
-      // Allow an edit to repair a pre-existing cliff, never make it steeper.
-      if(std::abs(target-m(next)->relief)>std::max(1,std::abs(t->relief-m(next)->relief)))
+      if(!m.is_inside(next)) continue;
+      if(inside(next) && !m.is_visible(next)) return "Keep the terraforming area inside the map.";
+      const int nh=inside(next)?target(next):m(next)->relief;
+      if(std::abs(h-nh)>std::max(1,std::abs(t->relief-m(next)->relief)))
         return "Slope too steep. Grade adjacent land first.";
     }
-    cost+=std::abs(t->relief-target)*editCost;
+    cost+=std::abs(t->relief-h)*editCost;
   }
   if(!cost) return "Terrain is already level.";
   if(w.total_money<cost) return "Not enough cash for terraforming.";
-  w.expense(cost,w.stats.expenses.construction,false);
-  for(int y=-radius;y<=radius;++y) for(int x=-radius;x<=radius;++x)
-    m(p.e(x).s(y))->relief=target;
-  w.setUpdated(World::Updatable::MAP);
-  return "Terrain changed. Cost $"+std::to_string(cost)+".";
+  if(apply) {
+    w.expense(cost,w.stats.expenses.construction,false);
+    for(int y=-radius;y<=radius;++y) for(int x=-radius;x<=radius;++x) {
+      const auto q=p.e(x).s(y);
+      m(q)->relief=action==Edit::Flatten?flat:target(q);
+    }
+    w.setUpdated(World::Updatable::MAP);
+  }
+  return {};
+}
+std::string edit(World& w, MapPoint p, Edit action) {
+  int cost=0;
+  const auto error=brush(w,p,action,action==Edit::Flatten?3:1,true,cost);
+  return error.empty()?"Terrain changed. Cost $"+std::to_string(cost)+".":error;
 }
 bool addCastle(World& w, unsigned seed) {
   auto& m=w.map;

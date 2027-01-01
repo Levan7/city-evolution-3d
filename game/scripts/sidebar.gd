@@ -47,7 +47,7 @@ func _draw():
 	if tab==1:
 		var values:Array=[report.residents,"%.1f"%report.tech,report.balance]
 		for v in report.stock: values.append("N/A" if v<0 else "%.1f%%"%v)
-		_rows(["Population","Tech Level","Money","Food","Labor","Goods ready","Coal","Ore","Steel"],values,22,19)
+		_rows(["Population","Tech Level","Money","Food","Labor ready","Goods ready","Coal","Ore","Steel"],values,22,19)
 	elif tab==2:
 		var c:Array=report.cash
 		var costs:Array=report.costs

@@ -23,6 +23,15 @@ This is an **alpha / prerelease** edition. OpenGL is the reference renderer; exp
 
 ## What's new in Preview 41
 
+### Alpha 11.2 — Freight & Graphics (development candidate)
+
+- Synchronized the native economy with 2D Preview 41 Hotfix 2, including market labor redistribution, actual warehouse freight diagnostics, immigration, labor readiness and the Steel Works name.
+- Goods & freight report distinguishes local deliveries from routed warehouse cargo and shows route capacity, congestion and actionable shortages.
+- Terrain brushes (1×1 to 9×9) with cost preview, drag placement and protected infrastructure; X restores the inspection tool.
+- Graphics presets and independent controls for shadows, terrain, water, traffic, vegetation, precipitation, MSAA, VSync, frame rate and selected building animations.
+- Fixed the first news banner's temporary screen-height layout; renamed the optional world-generation landmark to Dracula’s Castle; hardened Windows Unicode save handling.
+- See [Alpha 11.2 development notes](docs/PREVIEW41-ALPHA11.2.md). The downloads above remain Alpha 11.1 until the new build is tested and published.
+
 ### Alpha 11.1 — Smooth Mountains & Performance
 
 - Woodlands now follow a continuous, smoothly shaded terrain surface instead of forming individual stepped platforms. Native construction levels, water, grading and existing saves are preserved.
