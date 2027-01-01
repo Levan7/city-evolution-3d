@@ -346,8 +346,11 @@ func advance_santa(city,delta:float):
 func update_scene(city,delta:float):
 	var enabled:bool=not city.distant_overview and not city.hide_buildings and not city.property_view and city.layer==0
 	visible=enabled
-	advance_santa(city,delta)
-	play_seconds+=maxf(delta,0.0)
+	if city.animations_disabled:
+		santa.hide()
+	else:
+		advance_santa(city,delta)
+		play_seconds+=maxf(delta,0.0)
 	if not enabled:
 		city.models.mat.set_shader_parameter("lamp_strength",0.0)
 		_hide_motion()
@@ -357,7 +360,7 @@ func update_scene(city,delta:float):
 		refresh_elapsed=0
 		rebuild(city)
 	_update_lights(city)
-	if city.atmosphere_darkness<0.46 and city.people_visible:
+	if not city.animations_disabled and city.atmosphere_darkness<0.46 and city.people_visible:
 		_animate_children(city)
 	else:
 		for node in child_nodes:node.hide()

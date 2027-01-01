@@ -3,6 +3,11 @@ extends Control
 
 var weather := 0
 var detail:=2
+var animations_disabled:=false
+
+func set_animations_disabled(disabled:bool):
+	animations_disabled=disabled
+	queue_redraw()
 var visual_time := 0 # native clock retained for compatibility
 var precipitation_seconds:=0.0
 const MAX_FLAKES:=920
@@ -52,7 +57,7 @@ func advance_weather(delta:float):
 	if was_visible or maxf(snow_opacity,rain_opacity)>0.005 or lightning:queue_redraw()
 
 func _draw() -> void:
-	if size.x<=0 or size.y<=0:return
+	if animations_disabled or size.x<=0 or size.y<=0:return
 	_prepare_precipitation()
 	var t:=precipitation_seconds
 	if snow_opacity>0.005:

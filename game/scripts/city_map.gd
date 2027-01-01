@@ -92,7 +92,7 @@ var terrain_detail:=2
 var water_detail:=2
 var actor_detail:=2
 var vegetation_detail:=2
-var building_animations:=true
+var animations_disabled:=false
 var layer:=0
 var hover:=INVALID_TILE
 var footprint:=1
@@ -674,6 +674,7 @@ func _add_relief_mesh(node:Node3D,area:Rect2i):
 		if waterfall_material==null:
 			waterfall_material=ShaderMaterial.new()
 			waterfall_material.shader=preload("res://shaders/terrain_waterfall.gdshader")
+			waterfall_material.set_shader_parameter("motion_scale",0.0 if animations_disabled else 1.0)
 		falls.material_override=waterfall_material
 		falls.set_meta("static_ground",true)
 		falls.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -698,6 +699,22 @@ func _cable_span(node:Node3D,a:Vector3,b:Vector3,fraction:float):
 
 const ACTOR_MODELS := {"Actor/horse-walk":304,"Actor/carriage":305,"Actor/pumpwagon":306,"Actor/horse-cart":307,"Actor/pedestrian":301,"Actor/woman":308,"Actor/firetruck":309,"Actor/ambulance":310,"Actor/policecar":311,"Actor/truck":312,"Actor/train":313,"Actor/steam":316,"Actor/late-steam":317,"Actor/diesel":318,"Actor/rail-coach":319,"Actor/modern-coach":320,"Actor/bus":302,"Actor/car":300,"Actor/cabin-launch":303,"Actor/fishing-skiff":314,"Actor/coastal-freighter":315,"Actor/coastal-bird":322,"Actor/cable-car":323,"Bluecar":300,"HorseTraffic":305}
 
+func set_animations_disabled(disabled:bool):
+	if animations_disabled==disabled:return
+	animations_disabled=disabled
+	last_actor=-1000
+	var motion:=0.0 if disabled else 1.0
+	models.mat.set_shader_parameter("motion_scale",motion)
+	models.water_mat.set_shader_parameter("motion_scale",motion)
+	if waterfall_material!=null:waterfall_material.set_shader_parameter("motion_scale",motion)
+	if disabled:
+		for actor in actors:actor.hide()
+		for effect in effects:effect.hide()
+		storm_fx.bolt_age=storm_fx.BOLT_LIFE
+		storm_fx.bolt_mesh.hide()
+	# The next regular update restores active construction/status geometry.
+	if visible and map_size>0:update_view()
+
 func _traffic(region:Rect2i,wide_region:Rect2i):
 	var records:PackedInt32Array=engine.render_tiles(region,hide_buildings,layer)
 	if wide_region != region:
@@ -715,7 +732,8 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 		if index<0 or index>=art.resources.size():continue
 		var asset:String=art.resources[index]
 		if asset in ["GraySmoke","BlackSmoke","Fire"]:
-			var v:=records[i+3]%8
+			if animations_disabled and asset!="Fire":continue
+			var v:=0 if animations_disabled else records[i+3]%8
 			var id:=400 if asset=="GraySmoke" else (401 if asset=="BlackSmoke" else 402)
 			var px:=float(records[i+4])/128.0
 			# Source effects attach to the building frame; put smoke at the
@@ -727,7 +745,7 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 			_fx(fx,id,v,pos,1.0)
 			fx+=1
 			continue
-		if not ACTOR_MODELS.has(asset) or asset in ["Bluecar","HorseTraffic"]: continue
+		if animations_disabled or not ACTOR_MODELS.has(asset) or asset in ["Bluecar","HorseTraffic"]: continue
 		var kind:=records[i+7]
 		var pedestrian:=asset in ["Actor/pedestrian","Actor/woman"]
 		var boat:=kind==8
@@ -869,7 +887,7 @@ func advance_atmosphere(delta:float,immediate:=false):
 	# Keep the authored Alpha 9.5 OpenGL lighting profile as the reference.
 	# Lower winter exposure, not a grey overlay: preserve roof, leaf and snow
 	# texture contrast while leaving clear summer lighting close to Alpha 9.3.
-	storm_fx.advance(delta,camera,atmosphere_clouds,atmosphere_storm,night,atmosphere_wind,fly)
+	storm_fx.advance(0.0 if animations_disabled else delta,camera,atmosphere_clouds,atmosphere_storm,night,atmosphere_wind,fly)
 	sun.light_energy=lerpf(lerpf(0.67,0.38,atmosphere_weather)*(1.0-0.09*atmosphere_snow),0.047,night)+storm_fx.flash_strength()*0.10
 	var day_color:=Color("#fff8ed").lerp(Color("#e8eef1"),atmosphere_weather*0.45)
 	sun.light_color=day_color.lerp(Color("#e8ae7e"),dusk_amount*0.70).lerp(Color("#93aad8"),night)
@@ -889,7 +907,7 @@ func advance_atmosphere(delta:float,immediate:=false):
 	models.mat.set_shader_parameter("dusk",night)
 	models.mat.set_shader_parameter("snow",atmosphere_snow)
 	models.mat.set_shader_parameter("wetness",atmosphere_wetness)
-	models.mat.set_shader_parameter("wind_strength",atmosphere_wind)
+	models.mat.set_shader_parameter("wind_strength",0.0 if animations_disabled else atmosphere_wind)
 	models.mat.set_shader_parameter("cloud_cover",atmosphere_clouds)
 	models.mat.set_shader_parameter("cloud_drift",storm_fx.drift)
 	models.water_mat.set_shader_parameter("cloud_cover",atmosphere_clouds)
@@ -964,6 +982,8 @@ func update_view():
 	# Automatically skip fine normal waves/foam/rain detail at distant zoom.
 	var pixels_per_tile:=get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size) if camera.projection==Camera3D.PROJECTION_ORTHOGONAL else get_viewport().get_visible_rect().size.y/maxf(1.0,camera.position.distance_to(focus))
 	models.water_mat.set_shader_parameter("detail",1.0 if water_detail>0 and pixels_per_tile>=[999.0,26.0,17.0,11.0][water_detail] else 0.0)
+	# Low retains inexpensive moving ripples at normal city zoom.
+	models.water_mat.set_shader_parameter("basic_motion",1.0 if pixels_per_tile>=8.0 else 0.0)
 	var far_view:=not is_relief() and not fly and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<=8.0 and is_instance_valid(overview)
 	if distant_overview!=far_view:
 		distant_overview=far_view
@@ -1125,7 +1145,7 @@ func _animate_buildings():
 					animated_buildings[key]=obj
 				# Turbine phases are from the simulation, the wheel moves only
 				# when operating frames indicate an occupied/active park.
-				var phase:=int(visual_time / 100.0)%24 if building_animations and (d[i+5]&64)!=0 else 0
+				var phase:=int(visual_time / 100.0)%24 if not animations_disabled and (d[i+5]&64)!=0 else 0
 				obj.mesh=models.get_mesh(id,phase)
 				obj.position=Vector3(key.x+(span-1)*0.5,surface_height(key.x,key.y),key.y+(span-1)*0.5)
 				obj.scale=Vector3.ONE*span
@@ -1190,7 +1210,7 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 			var span:=float(d[i+4])
 			var pos:=Vector3(p.x+(span-1)*0.5,surface_height(p.x,p.y),p.y+(span-1)*0.5)
 			if id==26:
-				var playing:=building_animations and people_visible and atmosphere_darkness<0.46 and (d[i+5]&64)!=0
+				var playing:=not animations_disabled and people_visible and atmosphere_darkness<0.46 and (d[i+5]&64)!=0
 				_fx(fx,421,int(visual_time/90.0)%24 if playing else 24,pos+Vector3(-0.29,0.035,0.34)*span,span)
 				fx+=1
 				if playing:
@@ -1199,21 +1219,22 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 						fx+=1
 			if (d[i+5]&32)!=0 and people_visible:
 				for j in 9:
-					var phase:=visual_time/900.0+j*0.73
+					var phase:=(0.0 if animations_disabled else visual_time/900.0)+j*0.73
 					var offset:=Vector3((j%5-2)*0.19+sin(phase)*0.07,0.04,span*0.49+floori(j/5.0)*0.17+cos(phase)*0.035)
-					_fx(fx,422 if j%3!=0 else 308,int(visual_time/100.0+j)%8,pos+offset,1.0,PI/2.0+sin(phase)*0.25)
+					_fx(fx,422 if j%3!=0 else 308,0 if animations_disabled else int(visual_time/100.0+j)%8,pos+offset,1.0,PI/2.0+sin(phase)*0.25)
 					fx+=1
 			if id==14 and (d[i+5]&64)!=0:
-				_fx(fx,406,int(visual_time/130.0)%12,pos+Vector3(0.261,0.011,0.134)*span,span)
+				_fx(fx,406,0 if animations_disabled else int(visual_time/130.0)%12,pos+Vector3(0.261,0.011,0.134)*span,span)
 				fx+=1
-				_fx(fx,400,int(visual_time/155.0)%8,pos+Vector3(0.313,0.101,-0.045)*span,span*0.177)
-				fx+=1
+				if not animations_disabled:
+					_fx(fx,400,int(visual_time/155.0)%8,pos+Vector3(0.313,0.101,-0.045)*span,span*0.177)
+					fx+=1
 			if id==25 and d[i+6]<5:
-				var lift:=int(work_time/99.0+p.x+p.y)%32 if building_animations and (d[i+5]&64)!=0 else 0
+				var lift:=int(work_time/99.0+p.x+p.y)%32 if not animations_disabled and (d[i+5]&64)!=0 else 0
 				_fx(fx,416,lift,pos,span)
 				fx+=1
 			if (d[i+5]&64)!=0:
-				var step:=int(work_time/85.0)+p.x+p.y if building_animations else 0
+				var step:=int(work_time/85.0)+p.x+p.y if not animations_disabled else 0
 				if id in [8,15,97]:
 					var h:=0.50 if id==15 else (0.66 if id==8 else 0.387)
 					var cable:=Vector3(-0.258,h,0.078).lerp(Vector3(0.171,0.169,0.11),0.49-0.39*cos(step*TAU/48))
@@ -1228,26 +1249,26 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 				elif id==81:
 					_fx(fx,420,step%16,pos+Vector3(0.228,0.116,0.299)*span,span)
 					fx+=1
-				for vent in STACKS.get(id,[]):
+				for vent in ([] if animations_disabled else STACKS.get(id,[])):
 					_fx(fx,400,int(visual_time/170.0+p.x)%8,pos+vent*span,span*0.22)
 					fx+=1
 			elif id==98:
 				_fx(fx,419,0,pos,span)
 				fx+=1
-			if id in [17,79] and (d[i+5]&64)!=0:
+			if not animations_disabled and id in [17,79] and (d[i+5]&64)!=0:
 				var angle:float=(1-d[i+6])*PI*0.5
 				var phase:=sin(visual_time/1800.0+p.x)
 				var local:=Vector3(phase*0.24,0.06,0.35).rotated(Vector3.UP,angle)
 				_fx(fx,301,int(visual_time/125.0)%8,pos+local*span,0.92,angle+(0.0 if cos(visual_time/1800.0+p.x)>0 else PI))
 				fx+=1
 			if id==28 and (d[i+5]&64)!=0:
-				_fx(fx,407,int(work_time/85.0)%16,pos+Vector3(0.31,0.099,0.34)*span,span*0.67)
+				_fx(fx,407,0 if animations_disabled else int(work_time/85.0)%16,pos+Vector3(0.31,0.099,0.34)*span,span*0.67)
 				fx+=1
-			if id==5 and (d[i+5]&64)!=0:
+			if not animations_disabled and id==5 and (d[i+5]&64)!=0:
 				var phase:=visual_time/1000.0+p.x*0.7
 				_fx(fx,301,int(visual_time/125.0)%8,pos+Vector3(sin(phase*0.38)*0.31,0.02,0.22)*span,1.0,0.0 if cos(phase*0.38)>0 else PI)
 				fx+=1
-			if id==76 and (d[i+5]&64)!=0:
+			if not animations_disabled and id==76 and (d[i+5]&64)!=0:
 				# Visible aircraft make a closed approach/departure orbit around
 				# the airport; keep the whole flight in the real 3D world.
 				var a:=fposmod(visual_time/26000.0+p.x*0.01,1.0)*TAU
@@ -1258,7 +1279,7 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 
 # Native midnight mystery: one visitor, never a decorative random event.
 func _castle_visitor(fx:int,region:Rect2i)->int:
-	if hide_buildings or not people_visible or atmosphere_darkness<0.60 or castle_tile==INVALID_TILE or castle_visit==INVALID_TILE:return fx
+	if animations_disabled or hide_buildings or not people_visible or atmosphere_darkness<0.60 or castle_tile==INVALID_TILE or castle_visit==INVALID_TILE:return fx
 	var t:=fposmod(visual_time,30000.0)/1000.0
 	if t>=22.0:return fx
 	var home:Dictionary=engine.inspect_tile(castle_visit)

@@ -29,6 +29,10 @@ func run():
 	var args:=Settings.launch_args(Settings.VULKAN,"12-34",true,false,"","wayland")
 	assert(args.has("mobile") and args.has("vulkan") and args.has("--ce-renderer-resume") and not args.has("--path"))
 	assert(Settings.handoff(args).target==Settings.VULKAN)
+	for api in [Settings.OPENGL,Settings.VULKAN]:
+		for speed in range(4):
+			var handoff:=Settings.handoff(Settings.launch_args(api,"12-34",true,false,"","x11",speed,false))
+			assert(handoff.target==api and handoff.resume and handoff.resume_speed==speed and not handoff.resume_traffic)
 	print("PASS reference OpenGL energy unchanged; bounded Vulkan compensation; explicit mobile restart")
 
 	var g=load("res://main.tscn").instantiate()

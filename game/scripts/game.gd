@@ -167,10 +167,9 @@ func _ready() -> void:
 	vsync_enabled=bool(config.get_value("video","vsync_enabled",true))
 	terrain_detail=clampi(int(config.get_value("video","terrain_detail",2)),0,3)
 	water_detail=clampi(int(config.get_value("video","water_detail",2)),0,3)
-	actor_detail=clampi(int(config.get_value("video","actor_detail",2)),0,3)
+	_load_animation_preferences(config)
 	vegetation_detail=clampi(int(config.get_value("video","vegetation_detail",2)),0,3)
 	weather_detail=clampi(int(config.get_value("video","weather_detail",2)),0,3)
-	building_animations=bool(config.get_value("video","building_animations",true))
 	sound_on = config.get_value("audio", "effects", true)
 	playlist = CLASSIC if config.get_value("audio","classic",false) else AMBIENT
 	music_on = config.get_value("audio", "music", true)
@@ -286,7 +285,7 @@ func _build_title() -> void:
 			b.disabled=true
 			b.modulate=Color(1,1,1,0.43)
 			b.tooltip_text="Start or load a city first"
-	_text(menu,Rect2(0,442,360,34),"Preview 41   ·   3D Alpha 11.1",15)
+	_text(menu,Rect2(0,442,360,34),"Preview %s   ·   3D Alpha %s"%[str(ProjectSettings.get_setting("application/config/version")).get_slice(".",1),str(ProjectSettings.get_setting("application/config/version")).get_slice("godot3d.",1)],15)
 
 func _sound_for_button(node:Node):
 	if node is BaseButton:
@@ -344,7 +343,7 @@ var water_detail:=2
 var actor_detail:=2
 var vegetation_detail:=2
 var weather_detail:=2
-var building_animations:=true
+var disable_animations:=false
 const QUALITY_NAMES:=["Performance","Balanced","High","Ultra"]
 const BRUSH_SIZES:=[1,3,5,7,9]
 var brush_index:=0
@@ -862,6 +861,8 @@ func _prepare_city_view() -> void:
 	map.storm_fx.reset()
 	map.atmosphere_initialized=false
 	map.previous_view_ms=-1
+	map.visual_time=0
+	map.work_time=0.0
 	_apply_sky()
 	map.advance_atmosphere(0.0,true)
 	weather_layer.reset_weather()
@@ -980,7 +981,7 @@ func _confirm_renderer_switch():
 	var target:=RenderSettings.alternate(actual)
 	var content:=_open_modal("Graphics renderer",560)
 	_wrapped(content,"Current: "+RenderSettings.active_label()+"\nSwitch to "+RenderSettings.label(target)+"? Godot must restart to change the renderer.",520)
-	if city_open:_wrapped(content,"Your city will be saved to a separate restart save and reopened paused. Existing save slots will not be overwritten.",520)
+	if city_open:_wrapped(content,"Your city will be saved separately and reopened at your current game speed. Existing save slots will not be overwritten.",520)
 	if target==RenderSettings.VULKAN:_wrapped(content,"Experimental lightweight Vulkan renderer. OpenGL remains the reference. If the new window cannot start, your current window stays open.",520)
 	content.add_child(UI.button("Apply and restart",_restart_renderer.bind(target)))
 	content.add_child(UI.button("Cancel",_open_options))
@@ -1010,6 +1011,7 @@ func _renderer_startup()->bool:
 		if RenderSettings.read_receipt(path)!="pending" or not RenderSettings.write_receipt(path,"ready"):
 			get_tree().quit()
 			return false
+		if renderer_handoff.resume:_complete_renderer_resume()
 		return true
 	if renderer_handoff.safe:
 		_save_preferences()
@@ -1031,7 +1033,12 @@ func _renderer_startup()->bool:
 func _restore_renderer_city():
 	if not FileAccess.file_exists(RenderSettings.RESUME):return
 	await _load_city(RenderSettings.RESUME)
-	if city_open:_set_speed(0)
+	if city_open:
+		_set_speed(0)
+		engine.set_policy("traffic",int(renderer_handoff.resume_traffic))
+
+func _complete_renderer_resume():
+	if city_open:_set_speed(renderer_handoff.resume_speed)
 
 func _restart_renderer(target:String):
 	if renderer_switching or not audio_available:return
@@ -1053,7 +1060,7 @@ func _restart_renderer(target:String):
 	var pid:=-1
 	if RenderSettings.write_receipt(path,"pending"):
 		var exe:=RenderSettings.launch_path(OS.get_executable_path(),OS.get_environment("APPIMAGE"))
-		var args:=RenderSettings.launch_args(target,token,city_open,OS.has_feature("editor") and not OS.has_feature("template"),ProjectSettings.globalize_path("res://"),DisplayServer.get_name())
+		var args:=RenderSettings.launch_args(target,token,city_open,OS.has_feature("editor") and not OS.has_feature("template"),ProjectSettings.globalize_path("res://"),DisplayServer.get_name(),speed,bool(engine.snapshot().get("traffic",true)) if city_open else true)
 		pid=OS.create_process(exe,args)
 	if pid>0:
 		var deadline:=Time.get_ticks_msec()+60000
@@ -1072,6 +1079,12 @@ func _restart_renderer(target:String):
 	renderer_switching=false
 	_show_error("Renderer could not start","The requested renderer did not start successfully. Your city and current renderer are unchanged. You can try again in Settings.")
 
+# Alpha 11.2 presets wrote the old keys automatically. Do not treat those
+# values as a player's explicit request to remove city life.
+func _load_animation_preferences(prefs:ConfigFile):
+	actor_detail=clampi(int(prefs.get_value("video","city_actor_detail",2)),0,3)
+	disable_animations=bool(prefs.get_value("video","disable_animations",false))
+
 func _save_preferences() -> bool:
 	if DisplayServer.get_name()!="headless":
 		config.set_value("video","fullscreen",get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN])
@@ -1080,8 +1093,11 @@ func _save_preferences() -> bool:
 	config.set_value("video","fps",show_fps)
 	config.set_value("video",RenderSettings.PREF_KEY,renderer_preference)
 	config.set_value("video","shadow_quality",shadow_quality)
-	for key in ["graphics_preset","msaa_quality","fps_limit","vsync_enabled","terrain_detail","water_detail","actor_detail","vegetation_detail","weather_detail","building_animations"]:
+	for key in ["graphics_preset","msaa_quality","fps_limit","vsync_enabled","terrain_detail","water_detail","vegetation_detail","weather_detail","disable_animations"]:
 		config.set_value("video",key,get(key))
+	config.set_value("video","city_actor_detail",actor_detail)
+	for legacy_key in ["actor_detail","building_animations"]:
+		if config.has_section_key("video",legacy_key):config.erase_section_key("video",legacy_key)
 	config.set_value("audio","classic",playlist==CLASSIC)
 	config.set_value("audio","track",track)
 	config.set_value("audio", "effects", sound_on)
@@ -1344,7 +1360,11 @@ func _process(delta: float) -> void:
 		var days := mini(floori(tick_accumulator), 8) if not is_instance_valid(modal) and not dialog_open else 0
 		tick_accumulator -= days
 		engine.set_policy("season_running", int(speed > 0 and not stats.ended and not dialog_open and not is_instance_valid(modal)))
-		var error: String = engine.advance(days, roundi(animation_accumulator * 1000.0))
+		var elapsed_ms:=roundi(animation_accumulator * 1000.0)
+		# Native street paths advance even when the calendar is paused. Use
+		# that same elapsed clock for the 3D gait/pose, not the seasonal clock.
+		map.visual_time=(map.visual_time+clampi(elapsed_ms,0,250))%3600000
+		var error: String = engine.advance(days, elapsed_ms)
 		animation_accumulator = 0.0
 		if not error.is_empty():
 			_set_speed(0)
@@ -1376,7 +1396,8 @@ func _apply_graphics():
 	if map.vegetation_detail!=vegetation_detail:
 		map.vegetation_detail=vegetation_detail
 		map.mark_dirty()
-	map.building_animations=building_animations
+	map.set_animations_disabled(disable_animations)
+	weather_layer.set_animations_disabled(disable_animations)
 	weather_layer.detail=weather_detail
 	get_viewport().msaa_3d=[Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][msaa_quality]
 	Engine.max_fps=[0,30,60,120][fps_limit]
@@ -1388,10 +1409,8 @@ func _set_graphics_preset(index:int):
 	shadow_quality=[0,1,2,2][graphics_preset]
 	terrain_detail=graphics_preset
 	water_detail=graphics_preset
-	actor_detail=graphics_preset
 	vegetation_detail=graphics_preset
 	weather_detail=graphics_preset
-	building_animations=graphics_preset>0
 	msaa_quality=2 if graphics_preset==3 else 0
 	_apply_graphics()
 	_save_preferences()
@@ -1416,7 +1435,8 @@ func _open_graphics():
 	_graphics_choice(body,"Anti-aliasing (MSAA)","msaa_quality",["Off","2×","4×"])
 	_graphics_choice(body,"Frame rate limit","fps_limit",["Unlimited","30 FPS","60 FPS","120 FPS"])
 	_check(body,"VSync",vsync_enabled,func(on:bool):vsync_enabled=on;_apply_graphics();_save_preferences())
-	_check(body,"Building animations",building_animations,func(on:bool):building_animations=on;_apply_graphics();_save_preferences())
+	_check(body,"Disable animations (not recommended)",disable_animations,func(on:bool):disable_animations=on;_apply_graphics();_save_preferences())
+	_wrapped(body,"Animations are on by default in every preset. Disabling them hides moving traffic and decorative effects and holds machinery still; simulation and night lighting continue.",540)
 	_wrapped(body,"Changes apply immediately and are saved. OpenGL remains the reference renderer; Vulkan is experimental.",540)
 	body.add_child(UI.button("Back to settings",_open_options))
 
@@ -1474,14 +1494,13 @@ func _apply_sky() -> void:
 		map.mayor_zone_start=map.districts[stats.mayor_district].start
 		map.mayor_zone_end=map.districts[stats.mayor_district].end
 	map.snow = clampf(stats.snow / 12000.0, 0, 1)
-	map.visual_time = stats.time
 	map.weather = stats.weather
 	map.festive=stats.get("holiday",false)
 	map.models.mat.set_shader_parameter("visual_season",int(stats.display_season))
 	map.people_visible=stats.get("pedestrians",true)
 	weather_layer.weather = stats.weather
 	weather_layer.visual_time = stats.time
-	weather_layer.lightning = stats.flash >= 0 and reference.visible
+	weather_layer.lightning = stats.flash >= 0 and reference.visible and not disable_animations
 	weather_layer.queue_redraw()
 	if stats.weather != previous_weather:
 		previous_weather = stats.weather
@@ -1490,7 +1509,7 @@ func _apply_sky() -> void:
 			rain.play()
 	if stats.flash >= 0 and stats.flash != last_flash:
 		last_flash = stats.flash
-		map.storm_fx.strike(int(stats.flash),map.focus,map.map_size,map.camera)
+		if not disable_animations:map.storm_fx.strike(int(stats.flash),map.focus,map.map_size,map.camera)
 		_effect("Thunder.wav", -13.0)
 
 

@@ -3,7 +3,7 @@ config_version=5
 [application]
 config/name="City Evolution 3D Alpha"
 config/description="City Evolution Preview 41 Hotfix 2 running in Godot"
-config/version="0.41.2-godot3d.11.2"
+config/version="0.41.3-godot3d.11.3"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://assets/io.github.lincity_ng.lincity-ng_2x.png"

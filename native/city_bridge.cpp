@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <map>
 #include <numeric>
+#include <iterator>
 #include <utility>
 #include <vector>
 #ifdef _WIN32
@@ -256,10 +257,33 @@ class CityEvolutionEngine : public RefCounted {
                 if (isStreetTile(*world, {x, y})) streets.emplace_back(x, y);
         if (streets.empty()) return;
         const size_t target = std::min<size_t>(96, streets.size() / 3 + 1 + std::min<size_t>(std::max(0,world->evolution.visitorDemand),streets.size()/4));
+        // Allocate street life by category, rather than seed % 3. The
+        // correlated seed could fill every slot with pedestrians before the
+        // first vehicle candidate, leaving a village permanently horse-free.
+        const bool walkers = world->evolution.pedestrians;
+        const size_t vehicle_goal = !street_traffic ? 0 : !walkers ? target :
+            target >= 2 ? std::max<size_t>(1,target/3) : 0;
+        const size_t walker_goal = target-vehicle_goal;
+        size_t vehicles = std::count_if(street_actors.begin(),street_actors.end(),
+            [](const auto& a){return a.vehicle;});
+        // Make space when a previously switched-off category is re-enabled.
+        if (street_traffic && walkers && street_actors.size()>=target) {
+            const bool need_vehicle=vehicle_goal>0 && vehicles==0;
+            const bool need_walker=walker_goal>0 && vehicles==street_actors.size();
+            if(need_vehicle || need_walker) {
+                auto it=std::find_if(street_actors.rbegin(),street_actors.rend(),
+                    [&](const auto& a){return a.vehicle==need_walker;});
+                if(it!=street_actors.rend()) {
+                    if(it->vehicle) --vehicles;
+                    street_actors.erase(std::next(it).base());
+                }
+            }
+        }
         for (size_t i = 0; i < target*3 && street_actors.size() < target; ++i) {
             const unsigned seed = static_cast<unsigned>(i * 2246822519U + animation_ms * 2654435761U);
             const auto position = streets[seed % streets.size()];
-            const bool vehicle = street_traffic && (!world->evolution.pedestrians || seed % 3 == 0);
+            const size_t pedestrians=street_actors.size()-vehicles;
+            const bool vehicle=vehicles<vehicle_goal && (pedestrians>=walker_goal || i%3==0);
             if (std::any_of(street_actors.begin(), street_actors.end(), [&](const auto& actor) {
                 return actor.path[actor.step] == position || actor.path[actor.step+1] == position;
             })) continue;
@@ -267,6 +291,7 @@ class CityEvolutionEngine : public RefCounted {
             if (route.empty() || (vehicle && lane_busy(position,route.front(),nullptr))) continue;
             route.insert(route.begin(), position);
             street_actors.push_back({std::move(route), 0.0, 0, seed, vehicle});
+            if(vehicle) ++vehicles;
         }
     }
 

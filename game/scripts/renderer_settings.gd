@@ -32,24 +32,28 @@ static func active_label()->String:
 	if method==OPENGL:return label(OPENGL)
 	return "%s (%s)"%[method,driver]
 
-static func launch_args(mode:String,token:String,resume:bool,source:bool,project:String,display:String)->PackedStringArray:
+static func launch_args(mode:String,token:String,resume:bool,source:bool,project:String,display:String,resume_speed:=0,resume_traffic:=true)->PackedStringArray:
 	var args:=PackedStringArray()
 	if source:args.append_array(["--path",project])
 	if display.to_lower() in ["wayland","x11"]:args.append_array(["--display-driver",display.to_lower()])
 	args.append_array(["--rendering-method",normalize(mode),"--rendering-driver","vulkan" if mode==VULKAN else "opengl3","--","--ce-renderer-handoff="+token,"--ce-renderer-target="+normalize(mode)])
-	if resume:args.append("--ce-renderer-resume")
+	if resume:args.append_array(["--ce-renderer-resume","--ce-resume-speed="+str(clampi(resume_speed,0,3)),"--ce-resume-traffic="+str(int(resume_traffic))])
 	return args
 
 static func launch_path(executable:String,appimage:String)->String:
 	return appimage if appimage.is_absolute_path() and FileAccess.file_exists(appimage) else executable
 
 static func handoff(args:PackedStringArray)->Dictionary:
-	var result:={"token":"","boot":"","target":"","resume":false,"safe":false}
+	var result:={"token":"","boot":"","target":"","resume":false,"safe":false,"resume_speed":0,"resume_traffic":true}
 	for arg in args:
 		if arg.begins_with("--ce-renderer-handoff="):result.token=arg.get_slice("=",1)
 		elif arg.begins_with("--ce-renderer-boot="):result.boot=arg.get_slice("=",1)
 		elif arg.begins_with("--ce-renderer-target="):result.target=arg.get_slice("=",1)
 		elif arg=="--ce-renderer-resume":result.resume=true
+		elif arg.begins_with("--ce-resume-speed="):
+			var value:=arg.get_slice("=",1)
+			if value.is_valid_int():result.resume_speed=clampi(int(value),0,3)
+		elif arg.begins_with("--ce-resume-traffic="):result.resume_traffic=arg.get_slice("=",1)!="0"
 		elif arg==SAFE:result.safe=true
 	# Never accept a path supplied in command-line arguments.
 	for key in ["token","boot"]:

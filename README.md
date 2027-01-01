@@ -31,6 +31,12 @@ This is an **alpha / prerelease** edition. OpenGL is the reference renderer; exp
 
 ## What's new in Preview 41
 
+### Alpha 11.3 — Living Streets & Animation Restoration (development candidate)
+
+- Restore city animation by default across every graphics preset; explicit opt-out only.
+- Preserve simulation speed and traffic during renderer changes, restore moving pedestrian and horse poses, and display the actual build version in the title menu.
+- See [Alpha 11.3 development notes](docs/PREVIEW41-ALPHA11.3.md). Published downloads above remain Alpha 11.2 until the new packages are validated.
+
 ### Alpha 11.2 — Workforce, Freight & Graphics
 
 - Synchronized the native economy with 2D Preview 41 Hotfix 2, including market labor redistribution, actual warehouse freight diagnostics, immigration, labor readiness and the Steel Works name.

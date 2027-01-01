@@ -66,7 +66,7 @@ func run():
 	var shader:String=models.water_mat.shader.code
 	for expensive in ["hint_screen_texture","hint_depth_texture","SCREEN_TEXTURE","DEPTH_TEXTURE","ALPHA="]:
 		assert(not shader.contains(expensive))
-	assert(shader.contains("INSTANCE_CUSTOM.g") and shader.contains("waves(world_xz,TIME)"))
+	assert(shader.contains("INSTANCE_CUSTOM.g") and shader.contains("waves(world_xz,TIME*motion_scale)"))
 	var total_water:=0
 	var water_batches:=0
 	var masks:={}
