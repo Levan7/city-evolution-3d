@@ -29,6 +29,7 @@ int slopeShade(const Map&, MapPoint);
 bool waterfall(const Map&, MapPoint upper, MapPoint lower);
 bool cascadeBank(const Map&, MapPoint);
 bool levelFootprint(const Map&, MapPoint, int size);
+std::string brush(World&, MapPoint, Edit, int size, bool apply, int& cost);
 std::string edit(World&, MapPoint, Edit);
 bool addCastle(World&, unsigned seed);
 void updateCastle(World&);

@@ -88,6 +88,11 @@ var flight_start_position:=Vector3.ZERO
 var flight_start_focus:=Vector3.ZERO
 var flight_start_basis:=Basis.IDENTITY
 var hide_buildings:=false
+var terrain_detail:=2
+var water_detail:=2
+var actor_detail:=2
+var vegetation_detail:=2
+var building_animations:=true
 var layer:=0
 var hover:=INVALID_TILE
 var footprint:=1
@@ -532,7 +537,7 @@ func refresh_chunk(key:Vector2i):
 	var heights_area:=area.grow(1).intersection(Rect2i(0,0,map_size,map_size))
 	var heights:PackedInt32Array=engine.relief_cells(heights_area)
 	var rebuild_ground:=is_relief()
-	var visual_flags:=int(hide_buildings)+layer*2+128*int(relief_lod)
+	var visual_flags:=int(hide_buildings)+layer*2+128*int(relief_lod)+256*vegetation_detail
 	var node:Node3D
 	if chunks.has(key):
 		var prior:Dictionary=chunks[key]
@@ -608,6 +613,7 @@ func refresh_chunk(key:Vector2i):
 		if hide_buildings and id not in [1,34]: continue
 		if id in [43,44,45]:
 			if relief_lod:continue
+			if vegetation_detail<2 and absi(hash(tile))%4<(2-vegetation_detail):continue
 			if terrain==21: continue
 			batch(groups,id,style,pos,1.0)
 			continue
@@ -762,6 +768,7 @@ func _traffic(region:Rect2i,wide_region:Rect2i):
 		actors_to_draw.append([priority,321 if rail and asset=="Actor/train" else ACTOR_MODELS[asset],pos,angle,pedestrian,boat,asset,(records[i+6]&(256 if boat else 4))!=0,(records[i+6]&16)!=0,rail,bird,(records[i+6]&2048)!=0])
 	actors_to_draw.sort_custom(func(a,b):return a[0]<b[0])
 	for row in actors_to_draw:
+		if actor_detail<2 and count>=[80,180][actor_detail]:break
 		var id:int=row[1]
 		var pos:Vector3=row[2]
 		if not row[4] and not row[5] and not row[9] and not row[10]:
@@ -956,7 +963,7 @@ func update_view():
 
 	# Automatically skip fine normal waves/foam/rain detail at distant zoom.
 	var pixels_per_tile:=get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size) if camera.projection==Camera3D.PROJECTION_ORTHOGONAL else get_viewport().get_visible_rect().size.y/maxf(1.0,camera.position.distance_to(focus))
-	models.water_mat.set_shader_parameter("detail",1.0 if pixels_per_tile>=17.0 else 0.0)
+	models.water_mat.set_shader_parameter("detail",1.0 if water_detail>0 and pixels_per_tile>=[999.0,26.0,17.0,11.0][water_detail] else 0.0)
 	var far_view:=not is_relief() and not fly and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and get_viewport().get_visible_rect().size.y/maxf(1.0,camera.size)<=8.0 and is_instance_valid(overview)
 	if distant_overview!=far_view:
 		distant_overview=far_view
@@ -972,8 +979,8 @@ func update_view():
 		overview.material_override.disable_fog=distant_overview
 		overview.material_override.albedo_color=Color.WHITE.lerp(Color("#c7d4df"),snow*0.4) if distant_overview else Color.WHITE
 	# Hysteresis prevents repeated rebuilds at the exact LOD threshold.
-	relief_lod=is_relief() and pixels_per_tile<=(8.5 if relief_lod else 7.5)
-	var flags:=int(hide_buildings)+layer*2+64*int(flat_planning)+128*int(relief_lod)
+	relief_lod=is_relief() and pixels_per_tile<=([13.0,10.0,7.5,5.5][terrain_detail]+(1.0 if relief_lod else 0.0))
+	var flags:=int(hide_buildings)+layer*2+64*int(flat_planning)+128*int(relief_lod)+256*vegetation_detail
 	if last_flags!=flags:
 		if is_relief() and last_flags>=0 and ((last_flags^flags)&64)==0:
 			# Keep existing terrain visible while layer/LOD changes are
@@ -1013,7 +1020,7 @@ func update_view():
 				_overlay(tile,tile,ink)
 	marker.visible=not route_marker.visible and not relief_route.visible and not fly and hover.x>=1 and hover.y>=1 and hover.x<map_size-1 and hover.y<map_size-1
 	if marker.visible:
-		var origin:=hover-Vector2i.ONE if centered_footprint else hover
+		var origin:=hover-Vector2i.ONE*(footprint/2) if centered_footprint else hover
 		var a:=origin if zone_start==INVALID_TILE else hover.min(zone_start)
 		var b:=origin+Vector2i.ONE*(footprint-1) if zone_start==INVALID_TILE else hover.max(zone_start)
 		marker.position=Vector3((a.x+b.x)*0.5,0.075,(a.y+b.y)*0.5)
@@ -1118,7 +1125,7 @@ func _animate_buildings():
 					animated_buildings[key]=obj
 				# Turbine phases are from the simulation, the wheel moves only
 				# when operating frames indicate an occupied/active park.
-				var phase:=int(visual_time / 100.0)%24 if (d[i+5]&64)!=0 else 0
+				var phase:=int(visual_time / 100.0)%24 if building_animations and (d[i+5]&64)!=0 else 0
 				obj.mesh=models.get_mesh(id,phase)
 				obj.position=Vector3(key.x+(span-1)*0.5,surface_height(key.x,key.y),key.y+(span-1)*0.5)
 				obj.scale=Vector3.ONE*span
@@ -1183,7 +1190,7 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 			var span:=float(d[i+4])
 			var pos:=Vector3(p.x+(span-1)*0.5,surface_height(p.x,p.y),p.y+(span-1)*0.5)
 			if id==26:
-				var playing:=people_visible and atmosphere_darkness<0.46 and (d[i+5]&64)!=0
+				var playing:=building_animations and people_visible and atmosphere_darkness<0.46 and (d[i+5]&64)!=0
 				_fx(fx,421,int(visual_time/90.0)%24 if playing else 24,pos+Vector3(-0.29,0.035,0.34)*span,span)
 				fx+=1
 				if playing:
@@ -1202,11 +1209,11 @@ func _holiday_and_aircraft(fx:int,region:Rect2i)->int:
 				_fx(fx,400,int(visual_time/155.0)%8,pos+Vector3(0.313,0.101,-0.045)*span,span*0.177)
 				fx+=1
 			if id==25 and d[i+6]<5:
-				var lift:=int(work_time/99.0+p.x+p.y)%32 if (d[i+5]&64)!=0 else 0
+				var lift:=int(work_time/99.0+p.x+p.y)%32 if building_animations and (d[i+5]&64)!=0 else 0
 				_fx(fx,416,lift,pos,span)
 				fx+=1
 			if (d[i+5]&64)!=0:
-				var step:=int(work_time/85.0)+p.x+p.y
+				var step:=int(work_time/85.0)+p.x+p.y if building_animations else 0
 				if id in [8,15,97]:
 					var h:=0.50 if id==15 else (0.66 if id==8 else 0.387)
 					var cable:=Vector3(-0.258,h,0.078).lerp(Vector3(0.171,0.169,0.11),0.49-0.39*cos(step*TAU/48))

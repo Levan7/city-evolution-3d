@@ -155,6 +155,24 @@ func run():
 		var alert_target:=OS.get_environment("CE_TERRAIN_NOTIFICATION_OUTPUT")
 		if not alert_target.is_empty():assert(root.get_texture().get_image().save_png(alert_target)==OK)
 		print("PASS rendered first notification")
+		# The first *banner* is a different code path from the modal above.
+		# Capture its first rendered frame, not only a settled third frame.
+		g._close_modal()
+		g.alerts.clear()
+		g.modal_alerts.clear()
+		g.alert_seconds=0
+		if is_instance_valid(g.banner):
+			g.banner.free()
+			g.banner=null
+		g._queue_alert("Mayor proposes five-year plan 1: Basic utilities. Open City Hall > Plan to decide.")
+		g._show_alerts(0.016)
+		assert(g.banner.visible and g.banner.size.y<130)
+		await RenderingServer.frame_post_draw
+		assert(g.banner.size.y<130)
+		var banner_target:=OS.get_environment("CE_TERRAIN_BANNER_OUTPUT")
+		if not banner_target.is_empty():assert(root.get_texture().get_image().save_png(banner_target)==OK)
+		print("PASS rendered first news banner")
+		g._dismiss_alert()
 
 	print("PASS Preview 41 native relief, castle, saved heights, terrain ray picking, coverage, planning view and models")
 	g.queue_free()

@@ -151,10 +151,14 @@ static void readPbar_old(xmlpp::TextReader& xmlReader,
 
 void
 World::save(const std::filesystem::path& filename) const {
-  gzFile gz_file = gzopen(filename.string().c_str(), "wb");
+  #ifdef _WIN32
+  gzFile gz_file = gzopen_w(filename.c_str(), "wb");
+#else
+  gzFile gz_file = gzopen(filename.c_str(), "wb");
+#endif
   if(!gz_file)
     throw std::runtime_error(
-      std::string("failed to open file: ") + filename.string());
+      std::string("failed to open file: ") + filename.u8string());
 
   // libxml2 before 2.13 does not expose xmlTextWriterClose. Always
   // capture write and close errors in the gzip callbacks (including ENOSPC
@@ -223,15 +227,19 @@ World::save(const std::filesystem::path& filename) const {
      xmlTextWriterFlush(xmlWriter) < 0) xmlStatus = -1;
   } // end scope: close the XML writer and gzip stream.
   if(xmlStatus || output.failed)
-    throw std::runtime_error("Failed to write complete save: " + filename.string());
+    throw std::runtime_error("Failed to write complete save: " + filename.u8string());
 }
 
 std::unique_ptr<World>
 World::load(const std::filesystem::path& filename) {
-  gzFile gz_file = gzopen(filename.string().c_str(), "rb");
+  #ifdef _WIN32
+  gzFile gz_file = gzopen_w(filename.c_str(), "rb");
+#else
+  gzFile gz_file = gzopen(filename.c_str(), "rb");
+#endif
   if(!gz_file)
     throw std::runtime_error(
-      std::string("failed to open file: ") + filename.string());
+      std::string("failed to open file: ") + filename.u8string());
 
   xmlTextReaderPtr xmlCReader = xmlReaderForIO(
     [](void *ctx, char *buf, int len){

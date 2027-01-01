@@ -2,6 +2,7 @@
 extends Control
 
 var weather := 0
+var detail:=2
 var visual_time := 0 # native clock retained for compatibility
 var precipitation_seconds:=0.0
 const MAX_FLAKES:=920
@@ -57,7 +58,7 @@ func _draw() -> void:
 	if snow_opacity>0.005:
 		# Two sizes of soft flakes, with independent speeds and initial offsets.
 		# A bounded single circle per distant flake reduces canvas work.
-		for i in clampi(int(size.x*size.y/2600.0),100,MAX_FLAKES):
+		for i in clampi(int(size.x*size.y/2600.0*[0.30,0.60,1.0,1.0][detail]),100,MAX_FLAKES):
 			var depth:=flakes[i].z
 			var pos:=flake_position(i,size,t)
 			var r:=0.83+1.95*depth
@@ -66,7 +67,7 @@ func _draw() -> void:
 			draw_circle(pos,r,Color(0.96,0.99,1.0,alpha))
 	if rain_opacity>0.005:
 		var density:=lerpf(5200.0,3000.0,rain_strength)
-		for i in clampi(int(size.x*size.y/density),100,MAX_FLAKES):
+		for i in clampi(int(size.x*size.y/density*[0.30,0.60,1.0,1.0][detail]),100,MAX_FLAKES):
 			var seed:=rain_seeds[i]
 			var y:=fposmod(seed.y*size.y+t*(620.0+180.0*seed.x)*(0.85+0.40*rain_strength),size.y)
 			var wind:=lerpf(115.0,295.0,rain_strength)

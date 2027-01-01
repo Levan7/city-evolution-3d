@@ -18,7 +18,7 @@ const PARK := 75
 const SURVEY_GROUPS := {8: "Coal", 97: "Gold", 98: "Oil"}
 const SIZES := [50, 100, 150, 200, 300, 400]
 const WEATHER := ["Clear", "Clouds", "Rain", "Storm", "Snow"]
-const TOOLS := {"Tools": [0, -1, -2, -3], "Homes": [4, 36, 37, 38, 39, 40, 64, 65, 66, 101, 102, 103, 104, 106], "Food": [6, 5, 41, 53, 54, 79, 93, 94, 95, 96], "Services": [26, 13, 30, 22, 31, 63, 70, 88, 89], "Streets": [7, 11, 85], "Buses": [55, 56], "Rail": [9, 57], "Metro": [60, 58], "Elevated": [61, 59, 117, 116], "Freight": [17, 51, 71, 87], "Power": [1, 10, 2, 3, 24, 74, 49, 82, 83], "Mining": [8, 15, 97, 98], "Industry": [29, 27, 28, 12, 18, 52, 67, 68, 69, 72, 73, 86, 99, 100], "Land": [19, 16, 20, 14, 75, 80, 81, 84, -10, -11, -12], "Civic": [25, 23, 62, 76, 77, 78, 90, 91, 92, 105, 107, 108, 109, 110, 111, 112, 113, 114, 115]}
+const TOOLS := {"Tools": [0, -1, -2, -3, -10, -11, -12], "Homes": [4, 36, 37, 38, 39, 40, 64, 65, 66, 101, 102, 103, 104, 106], "Food": [6, 5, 41, 53, 54, 79, 93, 94, 95, 96], "Services": [26, 13, 30, 22, 31, 63, 70, 88, 89], "Streets": [7, 11, 85], "Buses": [55, 56], "Rail": [9, 57], "Metro": [60, 58], "Elevated": [61, 59, 117, 116], "Freight": [17, 51, 71, 87], "Power": [1, 10, 2, 3, 24, 74, 49, 82, 83], "Mining": [8, 15, 97, 98], "Industry": [29, 27, 28, 12, 18, 52, 67, 68, 69, 72, 73, 86, 99, 100], "Land": [19, 16, 20, 14, 75, 80, 81, 84], "Civic": [25, 23, 62, 76, 77, 78, 90, 91, 92, 105, 107, 108, 109, 110, 111, 112, 113, 114, 115]}
 const CATEGORIES := {"Tools": "images/readable/BPPointerButton-category.png", "Homes": "images/readable/BPResidenceButton-category.png", "Food": "images/readable/BPFarmButton-category.png", "Services": "images/readable/BPSchoolButton-category.png", "Streets": "images/readable/BPTransportButton-category.png", "Buses": "images/readable/BPBusButton-category.png", "Rail": "images/readable/BPRailButton-category.png", "Metro": "images/readable/BPMetroButton-category.png", "Elevated": "images/readable/BPElevatedButton-category.png", "Freight": "images/readable/BPFreightButton-category.png", "Power": "images/readable/BPPowerButton-category.png", "Mining": "images/readable/BPMiningButton-category.png", "Industry": "images/readable/BPIndustryButton-category.png", "Land": "images/readable/BPLandButton-category.png", "Civic": "images/readable/BPCivicButton-category.png"}
 var inspection_sounds:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/inspection_sounds.json"))
 var last_church_bell:int=-1800
@@ -161,6 +161,16 @@ func _ready() -> void:
 	if renderer_handoff.safe:
 		renderer_preference=RenderSettings.OPENGL
 	shadow_quality=clampi(int(config.get_value("video","shadow_quality",2)),0,2)
+	graphics_preset=clampi(int(config.get_value("video","graphics_preset",2)),0,3)
+	msaa_quality=clampi(int(config.get_value("video","msaa_quality",0)),0,2)
+	fps_limit=clampi(int(config.get_value("video","fps_limit",0)),0,3)
+	vsync_enabled=bool(config.get_value("video","vsync_enabled",true))
+	terrain_detail=clampi(int(config.get_value("video","terrain_detail",2)),0,3)
+	water_detail=clampi(int(config.get_value("video","water_detail",2)),0,3)
+	actor_detail=clampi(int(config.get_value("video","actor_detail",2)),0,3)
+	vegetation_detail=clampi(int(config.get_value("video","vegetation_detail",2)),0,3)
+	weather_detail=clampi(int(config.get_value("video","weather_detail",2)),0,3)
+	building_animations=bool(config.get_value("video","building_animations",true))
 	sound_on = config.get_value("audio", "effects", true)
 	playlist = CLASSIC if config.get_value("audio","classic",false) else AMBIENT
 	music_on = config.get_value("audio", "music", true)
@@ -190,6 +200,7 @@ func _ready() -> void:
 	reference.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	atmosphere.add_child(weather_layer)
 	weather_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_apply_graphics()
 	location_marker.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	atmosphere.add_child(location_marker)
 	location_marker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -324,6 +335,24 @@ var fps_panel:Panel
 var top_right_controls:Control
 var show_fps:=false
 var shadow_quality:=2
+var graphics_preset:=2
+var msaa_quality:=0
+var fps_limit:=0
+var vsync_enabled:=true
+var terrain_detail:=2
+var water_detail:=2
+var actor_detail:=2
+var vegetation_detail:=2
+var weather_detail:=2
+var building_animations:=true
+const QUALITY_NAMES:=["Performance","Balanced","High","Ultra"]
+const BRUSH_SIZES:=[1,3,5,7,9]
+var brush_index:=0
+var terrain_drag:=false
+var brush_last:=INVALID_TILE
+var brush_visited:Dictionary={}
+var brush_preview_tile:=INVALID_TILE
+var brush_preview_money:=0
 var fps_sample_elapsed:=0.0
 var showing_height := false
 var category_buttons := {}
@@ -401,9 +430,10 @@ func _build_hud() -> void:
 	var right:=Control.new()
 	top_right_controls=right
 	right.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	_place(hud,right,Rect2(-200,4,200,80),Control.PRESET_TOP_RIGHT)
+	_place(hud,right,Rect2(-200,4,200,124),Control.PRESET_TOP_RIGHT)
 	_key(right,Rect2(0,0,200,36),"Mayor",_open_mayor.bind(3))
 	_key(right,Rect2(0,44,200,36),"Transport report",_open_transit)
+	_key(right,Rect2(0,88,200,36),"Goods & freight",_open_freight)
 	var speeds:=_block(hud,Rect2(0,-196,200,156),Control.PRESET_BOTTOM_LEFT)
 	_text(speeds,Rect2(0,1,200,29),"GAME SPEED",15)
 	for j in 4:
@@ -808,6 +838,7 @@ func _prepare_city_view() -> void:
 	announced_buildings.clear()
 	recent_alerts.clear()
 	alert_seconds=0
+	if is_instance_valid(banner):banner.hide()
 	previous_news=stats.headlines
 	_refresh_catalogue(false)
 	map.map_size = stats.size
@@ -838,7 +869,7 @@ func _prepare_city_view() -> void:
 
 func _enter_city() -> void:
 	_close_modal()
-	_apply_shadow_quality()
+	_apply_graphics()
 	map.show()
 	map.update_view()
 	active = true
@@ -928,7 +959,7 @@ func _refresh_fps_overlay():
 	fps_label.visible=show_fps
 	# Only translate the two buttons while the counter is enabled.
 	top_right_controls.offset_top=32.0 if show_fps else 4.0
-	top_right_controls.offset_bottom=112.0 if show_fps else 84.0
+	top_right_controls.offset_bottom=156.0 if show_fps else 128.0
 	if show_fps:_sample_fps(false)
 
 func _sample_fps(record:=true):
@@ -1049,6 +1080,8 @@ func _save_preferences() -> bool:
 	config.set_value("video","fps",show_fps)
 	config.set_value("video",RenderSettings.PREF_KEY,renderer_preference)
 	config.set_value("video","shadow_quality",shadow_quality)
+	for key in ["graphics_preset","msaa_quality","fps_limit","vsync_enabled","terrain_detail","water_detail","actor_detail","vegetation_detail","weather_detail","building_animations"]:
+		config.set_value("video",key,get(key))
 	config.set_value("audio","classic",playlist==CLASSIC)
 	config.set_value("audio","track",track)
 	config.set_value("audio", "effects", sound_on)
@@ -1152,11 +1185,15 @@ func _open_build_group(category: String) -> void:
 	for i in ids.size():
 		var id:int=ids[i]
 		var rect:=Rect2(17+99*(i%3),62+80*floori(i/3.0),88,76)
-		var tip:String={0:"Inspect",-1:"Bulldoze",-2:"Water",-3:"Evacuate",-10:"Raise",-11:"Lower",-12:"Level 3×3"}.get(id,"")
+		var tip:String={0:"Inspect",-1:"Bulldoze",-2:"Water",-3:"Evacuate",-10:"Raise",-11:"Lower",-12:"Level"}.get(id,"")
 		var b:=_key(build_panel,rect,tip,_pick_build_tool.bind(id) if id>0 else _set_tool.bind(id),"plate",ICONS[id],id)
 		b.toggle_mode=true
 		b.set_pressed_no_signal(id==current_tool)
 		if catalogue.has(id): _build_button_status(b,catalogue[id])
+		if id in [-10,-11,-12]:
+			b.disabled=not map.relief_enabled
+			b.tooltip_text="Drag to sculpt. [ / ] changes brush size; Esc cancels the stroke." if map.relief_enabled else "Requires a natural relief world."
+		if id==0:b.tooltip_text="Inspect (X)"
 		b.gui_input.connect(_icon_input.bind(id))
 		build_buttons[id]=b
 	build_panel.show()
@@ -1193,6 +1230,7 @@ func _offer_survey(id:int,from_map:bool=false):
 
 func _set_tool(id: int) -> void:
 	current_tool = id
+	_end_brush()
 	_cancel_route()
 	_highlight()
 	map.inspecting = id == QUERY
@@ -1204,8 +1242,9 @@ func _set_tool(id: int) -> void:
 	map.zone_start = INVALID_TILE
 	map.zone_type = district_type if id==DISTRICT_ZONE else (9 if id==MAYOR_ZONE else 0)
 	map.can_place=true
-	map.centered_footprint=id==-12
-	map.footprint = int(catalogue[id].size) if catalogue.has(id) else (3 if id==-12 else 1)
+	map.centered_footprint=id in [-10,-11,-12]
+	map.footprint = int(catalogue[id].size) if catalogue.has(id) else (BRUSH_SIZES[brush_index] if map.centered_footprint else 1)
+	brush_preview_tile=INVALID_TILE
 	map.hover=INVALID_TILE
 	map.coverage_key=0
 	if id in [60,61,117]:
@@ -1214,8 +1253,9 @@ func _set_tool(id: int) -> void:
 	elif id > 0 and map.layer > 1:
 		map.layer = 0
 		map.mark_dirty()
-	var labels := {QUERY: "Query Tool", BULLDOZE: "Bulldoze", FLOOD: "Water", EVACUATE: "Evacuate", PAN: "Pan", MAYOR_ZONE: "Mayor’s work area", DISTRICT_ZONE: "Draw district",-10:"Raise terrain",-11:"Lower terrain",-12:"Level terrain (3×3)"}
+	var labels := {QUERY: "Query Tool", BULLDOZE: "Bulldoze", FLOOD: "Water", EVACUATE: "Evacuate", PAN: "Pan", MAYOR_ZONE: "Mayor’s work area", DISTRICT_ZONE: "Draw district",-10:"Raise terrain",-11:"Lower terrain",-12:"Level terrain"}
 	tool_label.text = catalogue[id].name if catalogue.has(id) else labels.get(id, "")
+	if id in [-10,-11,-12]:_brush_caption()
 
 
 func _set_speed(id: int) -> void:
@@ -1265,6 +1305,9 @@ func _process(delta: float) -> void:
 			else:
 				map.clear_route()
 				route_end=INVALID_TILE
+		if current_tool in [-10,-11,-12] and (candidate!=brush_preview_tile or int(stats.get("money",0))!=brush_preview_money):
+			_preview_brush(candidate)
+		if terrain_drag and over_ui==null and _valid_tile(candidate):_drag_brush(candidate)
 		if candidate != map.hover:
 			map.hover = candidate
 			if showing_height: _report()
@@ -1276,7 +1319,7 @@ func _process(delta: float) -> void:
 				map.can_place=_valid_tile(candidate) and _valid_tile(start)
 				if current_tool==DISTRICT_ZONE:
 					map.can_place=map.can_place and engine.districts().size()<12 and (park_start==INVALID_TILE or (candidate.x!=start.x and candidate.y!=start.y))
-			else:
+			elif current_tool not in [-10,-11,-12]:
 				map.can_place = (current_tool <= 0 and current_tool not in [-10,-11,-12]) or engine.build_check(current_tool, candidate).is_empty()
 	else:
 		map.hover = INVALID_TILE
@@ -1324,6 +1367,87 @@ func _process(delta: float) -> void:
 		refresh_accumulator = 0.0
 		_refresh_hud(true)
 
+
+func _apply_graphics():
+	_apply_shadow_quality()
+	map.terrain_detail=terrain_detail
+	map.water_detail=water_detail
+	map.actor_detail=actor_detail
+	if map.vegetation_detail!=vegetation_detail:
+		map.vegetation_detail=vegetation_detail
+		map.mark_dirty()
+	map.building_animations=building_animations
+	weather_layer.detail=weather_detail
+	get_viewport().msaa_3d=[Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][msaa_quality]
+	Engine.max_fps=[0,30,60,120][fps_limit]
+	if DisplayServer.get_name()!="headless":
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_enabled else DisplayServer.VSYNC_DISABLED)
+
+func _set_graphics_preset(index:int):
+	graphics_preset=clampi(index,0,3)
+	shadow_quality=[0,1,2,2][graphics_preset]
+	terrain_detail=graphics_preset
+	water_detail=graphics_preset
+	actor_detail=graphics_preset
+	vegetation_detail=graphics_preset
+	weather_detail=graphics_preset
+	building_animations=graphics_preset>0
+	msaa_quality=2 if graphics_preset==3 else 0
+	_apply_graphics()
+	_save_preferences()
+
+func _graphics_choice(body:Control, caption:String, key:String, values:Array):
+	_options(body,caption,values,int(get(key))).item_selected.connect(func(index:int):
+		set(key,index)
+		_apply_graphics()
+		_save_preferences())
+
+func _open_graphics():
+	var body:=_open_modal("Graphics quality",540)
+	_options(body,"Apply preset",QUALITY_NAMES,graphics_preset).item_selected.connect(func(index:int):
+		_set_graphics_preset(index)
+		_open_graphics.call_deferred())
+	_graphics_choice(body,"Shadows","shadow_quality",["Off","Medium","High"])
+	_graphics_choice(body,"Terrain detail","terrain_detail",["Low","Medium","High","Ultra"])
+	_graphics_choice(body,"Water detail","water_detail",["Low","Medium","High","Ultra"])
+	_graphics_choice(body,"Traffic detail","actor_detail",["Low","Medium","High","Ultra"])
+	_graphics_choice(body,"Vegetation detail","vegetation_detail",["Low","Medium","High","Ultra"])
+	_graphics_choice(body,"Precipitation detail","weather_detail",["Low","Medium","High","Ultra"])
+	_graphics_choice(body,"Anti-aliasing (MSAA)","msaa_quality",["Off","2×","4×"])
+	_graphics_choice(body,"Frame rate limit","fps_limit",["Unlimited","30 FPS","60 FPS","120 FPS"])
+	_check(body,"VSync",vsync_enabled,func(on:bool):vsync_enabled=on;_apply_graphics();_save_preferences())
+	_check(body,"Building animations",building_animations,func(on:bool):building_animations=on;_apply_graphics();_save_preferences())
+	_wrapped(body,"Changes apply immediately and are saved. OpenGL remains the reference renderer; Vulkan is experimental.",540)
+	body.add_child(UI.button("Back to settings",_open_options))
+
+func _open_freight():
+	var d:Dictionary=engine.freight_report()
+	var body:=_open_modal("Goods & freight",690)
+	_wrapped(body,"Stock ready for the next day: Goods %s · Labor %s" % [_readiness(d.goods_ready),_readiness(d.labor_ready)],690)
+	if d.day<0:
+		_wrapped(body,"No recorded freight day yet. Run the simulation for one day.",690)
+	else:
+		_wrapped(body,"Latest completed warehouse pass · Day %d · %d of %d warehouses connected" % [d.day,d.connected,d.warehouses],690)
+		var grid:=GridContainer.new()
+		grid.columns=5
+		body.add_child(grid)
+		for title_text in ["Commodity","Local cart","Route cargo","Capacity used","Full tiles"]:
+			grid.add_child(UI.label(title_text,15))
+		for row in d.rows:
+			for value in [row.name,_comma(row.cart),_comma(row.route),"%s / %s" % [_comma(row.used),_comma(row.capacity)],str(row.saturated)]:
+				grid.add_child(UI.label(str(value),15))
+		_wrapped(body,"Capacity counts commodity-specific road/rail tile usage, not the number of goods delivered. Local market deliveries are not warehouse route traffic.",690)
+	for a in engine.advice():
+		var title_text:String=a.title
+		if not title_text.to_lower().contains("goods") and not title_text.to_lower().contains("labor"):continue
+		_wrapped(body,title_text+": "+a.text,690)
+		for location in a.locations.slice(0,5):
+			var tile:Vector2i=location
+			body.add_child(UI.button("Visit (%d, %d)" % [tile.x,tile.y],_focus_advice.bind(tile)))
+	body.add_child(UI.button("Refresh",_open_freight))
+
+func _readiness(value:int)->String:
+	return "N/A" if value<0 else "%.1f%%" % (value/10.0)
 
 func _apply_shadow_quality():
 	map.sun.shadow_enabled=shadow_quality>0
@@ -1425,7 +1549,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			route_end=INVALID_TILE
 			return
 		if event.keycode == KEY_ESCAPE:
-			if build_drag:
+			if terrain_drag:
+				_end_brush()
+			elif build_drag:
 				_cancel_route()
 			elif park_start!=INVALID_TILE:
 				park_start=INVALID_TILE
@@ -1469,13 +1595,19 @@ func _unhandled_input(event: InputEvent) -> void:
 					_notice("Sky: "+["Automatic cycle","Permanent day","Permanent night"][int(engine.snapshot().sky_mode)])
 				else: _open_budget()
 			KEY_B: _set_tool(BULLDOZE)
+			KEY_X: _set_tool(QUERY)
 			KEY_T:
 				map.toggle_flat_planning()
 				_refresh_hud(true)
 				_notice("Flat planning" if map.flat_planning else "Natural terrain")
-			KEY_BRACKETLEFT,KEY_BRACKETRIGHT,KEY_BACKSLASH:
-				if not map.fly and map.relief_enabled:
-					_use_tool(map.tile_under_pointer(),-11 if event.keycode==KEY_BRACKETLEFT else (-10 if event.keycode==KEY_BRACKETRIGHT else -12))
+			KEY_BRACKETLEFT,KEY_BRACKETRIGHT:
+				if current_tool in [-10,-11,-12] and not terrain_drag:
+					brush_index=clampi(brush_index+(1 if event.keycode==KEY_BRACKETRIGHT else -1),0,BRUSH_SIZES.size()-1)
+					map.footprint=BRUSH_SIZES[brush_index]
+					brush_preview_tile=INVALID_TILE
+					_brush_caption()
+			KEY_BACKSLASH:
+				if map.relief_enabled:_set_tool(-12)
 			KEY_QUOTELEFT: _map_mode(0)
 			KEY_0: _commodity_map()
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9:
@@ -1509,7 +1641,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				if current_tool==QUERY and event.double_click and _market_at(drag_tile):
 					get_viewport().set_input_as_handled()
 					return
-				if current_tool in [1,7,9,11,60,61,117,BULLDOZE,FLOOD] and _valid_tile(drag_tile):
+				if current_tool in [-10,-11,-12] and _valid_tile(drag_tile):
+					terrain_drag=true
+					brush_visited.clear()
+					brush_last=INVALID_TILE
+					_drag_brush(drag_tile)
+				elif current_tool in [1,7,9,11,60,61,117,BULLDOZE,FLOOD] and _valid_tile(drag_tile):
 					build_drag=true
 					route_origin=drag_tile
 					route_y_first=event.ctrl_pressed
@@ -1522,7 +1659,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						map.zone_start = drag_tile
 				else:
 					_use_tool(drag_tile, current_tool)
-			MOUSE_BUTTON_RIGHT: pan_held=true; _cancel_route()
+			MOUSE_BUTTON_RIGHT: pan_held=true; _cancel_route(); _end_brush()
 			_: return
 		get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion:
@@ -1553,6 +1690,7 @@ func _input(event: InputEvent) -> void:
 			pan_held = false
 			orbit_held = false
 		if event.button_index == MOUSE_BUTTON_LEFT:
+			_end_brush()
 			if park_start != INVALID_TILE:
 				var end: Vector2i = map.tile_under_pointer()
 				# Releasing over HUD cancels the preview.
@@ -1638,6 +1776,40 @@ func _cancel_route():
 	route_end=INVALID_TILE
 	map.clear_route()
 
+func _brush_caption():
+	var n:int=BRUSH_SIZES[brush_index]
+	tool_label.text="%s %d×%d" % [{-10:"Raise",-11:"Lower",-12:"Level"}.get(current_tool,"Terrain"),n,n]
+
+func _preview_brush(tile:Vector2i):
+	brush_preview_tile=tile
+	brush_preview_money=int(stats.get("money",0))
+	if not _valid_tile(tile):
+		map.can_place=false
+		return
+	var plan:Dictionary=engine.terrain_brush(current_tool,tile,BRUSH_SIZES[brush_index],false)
+	map.can_place=plan.error.is_empty()
+	_notice("Brush cost $%s · [ / ] size" % _comma(plan.cost) if map.can_place else plan.error)
+
+func _end_brush():
+	terrain_drag=false
+	brush_last=INVALID_TILE
+	brush_visited.clear()
+
+func _drag_brush(tile:Vector2i):
+	if tile==brush_last:return
+	# Spaced stamps avoid repeatedly charging nearly the same area.
+	var n:int=BRUSH_SIZES[brush_index]
+	if brush_last!=INVALID_TILE and maxi(absi(tile.x-brush_last.x),absi(tile.y-brush_last.y))<n:return
+	if brush_visited.has(tile):return
+	brush_visited[tile]=true
+	brush_last=tile
+	var result:Dictionary=engine.terrain_brush(current_tool,tile,n,true)
+	if result.error.is_empty():
+		map.mark_dirty()
+		_notice("Terrain changed · $%s" % _comma(result.cost))
+	else:_notice(result.error)
+	brush_preview_tile=INVALID_TILE
+
 func _use_tool(tile: Vector2i, id: int, quiet := false) -> void:
 	if tile.x < 1 or tile.y < 1 or tile.x >= map.map_size - 1 or tile.y >= map.map_size - 1:
 		return
@@ -1678,8 +1850,11 @@ var modal_alerts:Array[Dictionary]=[]
 var alerts:Array[String]=[]
 var recent_alerts:Array[String]=[]
 var previous_news:=PackedStringArray()
-var banner:PanelContainer
+var banner:Panel
 var banner_text:Label
+var banner_review:Button
+var banner_close:Button
+var banner_layout_width:float=-1.0
 var alert_seconds:=0.0
 
 func _queue_alert(message:String,urgent:=false):
@@ -1716,6 +1891,7 @@ func _notification_button(panel:Control,caption:String,rect:Rect2,action:Callabl
 	return b
 
 func _show_modal_alert(event:Dictionary):
+	_end_brush()
 	# End any in-progress editing gesture before drawing an acknowledged
 	# modal, and prevent a stale selection preview from flashing beneath it.
 	_cancel_route()
@@ -1810,33 +1986,62 @@ func _dismiss_alert():
 	alert_seconds=0
 	if is_instance_valid(banner):banner.hide()
 
+# A PanelContainer with a wrapping label could briefly calculate its minimum
+# height at zero width on the first alert, producing a full-height stripe.
+# Give every child an explicit rectangle before making the panel visible.
+func _create_alert_banner():
+	banner=Panel.new()
+	banner.name="CityAlerts"
+	banner.hide()
+	banner.clip_contents=true
+	banner.add_theme_stylebox_override("panel",UI.box(Color("#122630fa"),Color("#cfad68"),1,3))
+	hud.add_child(banner)
+	banner_text=UI.label("",16,Color("#ffe0a1"))
+	banner_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	banner_text.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	banner_text.max_lines_visible=6
+	banner_text.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	banner.add_child(banner_text)
+	banner_review=UI.button("Review",_alert_log)
+	banner.add_child(banner_review)
+	banner_close=UI.button("×",_dismiss_alert)
+	banner.add_child(banner_close)
+	banner_layout_width=-1.0
+
+func _layout_alert_banner():
+	var width:=clampf(hud.size.x-430,300,610)
+	var review_size:=banner_review.get_combined_minimum_size()
+	var close_size:=banner_close.get_combined_minimum_size()
+	var text_width:=maxf(80.0,width-24.0-20.0-review_size.x-close_size.x)
+	var font:=banner_text.get_theme_font("font")
+	var font_size:=banner_text.get_theme_font_size("font_size")
+	var measured:=font.get_multiline_string_size(banner_text.text,HORIZONTAL_ALIGNMENT_LEFT,text_width,font_size,6,TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE)
+	var line_height:=font.get_height(font_size)+banner_text.get_theme_constant("line_spacing")
+	var height:=ceilf(maxf(maxf(review_size.y,close_size.y),minf(measured.y+6.0*banner_text.get_theme_constant("line_spacing"),line_height*6.0))+16.0)
+	banner.size=Vector2(width,height)
+	banner.position=Vector2(roundf((hud.size.x-width)*0.5),10)
+	banner_text.position=Vector2(12,8)
+	banner_text.size=Vector2(text_width,height-16)
+	banner_review.position=Vector2(12+text_width+10,roundf((height-review_size.y)*0.5))
+	banner_review.size=review_size
+	banner_close.position=Vector2(width-12-close_size.x,roundf((height-close_size.y)*0.5))
+	banner_close.size=close_size
+	banner_layout_width=hud.size.x
+
 func _show_alerts(delta:float):
 	if not modal_alerts.is_empty() and not is_instance_valid(modal) and not dialog_open and not map.fly:
 		if is_instance_valid(banner):banner.hide()
 		_show_modal_alert(modal_alerts.pop_front())
 		return
-	if not is_instance_valid(banner):
-		banner=PanelContainer.new()
-		banner.name="CityAlerts"
-		banner.add_theme_stylebox_override("panel",UI.box(Color("#122630fa"),Color("#cfad68"),1,3,12,8))
-		hud.add_child(banner)
-		var row:=UI.row(banner,10)
-		banner_text=UI.label("",16,Color("#ffe0a1"))
-		banner_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		banner_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		banner_text.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		row.add_child(banner_text)
-		row.add_child(UI.button("Review",_alert_log))
-		row.add_child(UI.button("×",_dismiss_alert))
 	if alerts.is_empty() or is_instance_valid(modal) or map.fly:
-		banner.hide()
+		if is_instance_valid(banner):banner.hide()
 		return
+	if not is_instance_valid(banner):_create_alert_banner()
 	if alert_seconds<=0:
 		alert_seconds=8.0
 		banner_text.text=alerts[0]
-	var width:=clampf(hud.size.x-430,300,610)
-	banner.size=Vector2(width,0)
-	banner.position=Vector2((hud.size.x-width)*0.5,10)
+		banner_layout_width=-1.0
+	if banner_layout_width!=hud.size.x:_layout_alert_banner()
 	banner.show()
 	alert_seconds-=delta
 	if alert_seconds<=0:_dismiss_alert()
