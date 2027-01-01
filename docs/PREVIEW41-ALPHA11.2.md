@@ -1,6 +1,6 @@
 # Preview 41 Alpha 11.2 — Freight & Graphics
 
-Development candidate: `0.41.2-godot3d.11.2`. Based on Alpha 11.1.
+Published prerelease: `0.41.2-godot3d.11.2`. Based on Alpha 11.1.
 
 ## Shared simulation
 
@@ -26,5 +26,5 @@ Development candidate: `0.41.2-godot3d.11.2`. Based on Alpha 11.1.
 
 - Local Linux native core and bridge compiled using available system dependencies; the new native freight, labor, migration and atomic terrain brush regression passed.
 - All 22 Godot 4.8 headless regression scripts passed locally, including the new first-alert initial and subsequent layout, settings, freight report, terrain brush, Unicode overwrite and failed partial-load checks.
-- Linux/Windows CI builds must still run against the pinned dependencies. Linux CI includes a first-frame news-banner screenshot in addition to the acknowledged dialog screenshot.
-- Real GPU and Windows Unicode behavior still need validation. No new FPS estimates are claimed. The published Alpha 11.1 remains available until a new release is built and tested.
+- Both Linux and Windows CI jobs completed successfully in [run 53187459337](https://github.com/Levan7/city-evolution-3d/actions/runs/53187459337). Published ZIP hashes match the CI artifacts. The optional Linux renderer comparison reported an error. Linux CI includes a first-frame news-banner screenshot in addition to the acknowledged dialog screenshot.
+- Real GPU and Windows Unicode behavior still need validation. No new FPS estimates are claimed. [Alpha 11.2 release](https://github.com/Levan7/city-evolution-3d/releases/tag/v0.41.2-godot3d.11.2) is now available. Earlier releases remain accessible.
